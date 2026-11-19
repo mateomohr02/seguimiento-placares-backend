@@ -197,7 +197,7 @@ Detalle en `diseño.md` §15 (vale para este repo y el otro).
 - **`dev`** es la rama de integración: se levanta contra la base de prueba `Neostone_test` y no se desarrolla directo sobre ella.
 - **Ramas de trabajo** (una por cambio y por repo; los commits van en español): `fix/<tema>`, `feature/<tema>` y `docs/<tema>` salen de `dev`, se prueban contra `Neostone_test` y vuelven a `dev` con merge `--no-ff`. No se borran ramas sin pedido.
 - **Base de datos**: toda migración nueva (aditiva, con `down.sql`) se prueba primero en `Neostone_test`; en `Neostone` (producción) solo se aplica cuando el usuario lo pide expresamente, con respaldo previo (`pg_dump`) y verificación de solo lectura después. Nunca se siembran datos de prueba en producción.
-- `feature/seguimiento-termolaminado` (versión 1, ya en `main`) se conserva como historial.
+- **Limpieza de ramas**: una rama de trabajo ya mergeada a `dev` se puede borrar en local (`git branch -d`); su contenido queda en `dev` y `main`. El 19/11/2026 se borraron todas las locales (quedan solo `dev` y `main`); en GitHub siguen `feature/extension-cocinas`, `feature/seguimiento-termolaminado` y `feature/visor-escenas-3d` como historial. El resto del flujo no cambia: ramas nuevas siempre desde `dev`.
 
 ## Servidor de producción (SRVTEOWIN)
 
