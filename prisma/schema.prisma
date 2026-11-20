@@ -107,6 +107,15 @@ model Modulo {
   creado_en    DateTime      @default(now())
   eliminado_en DateTime?
 
+  // Termolaminado: piezas según el despiece y según la partida, y el valor resuelto al cargar la orden.
+  // NULL en las órdenes cargadas antes de esta función. termo_origen: COINCIDE | DESPIECE | PARTIDA | MANUAL.
+  termo_despiece     Int?
+  termo_partida      Int?
+  termo_cantidad     Int?
+  termo_origen       String?
+  termo_resuelto_por String?
+  termo_resuelto_en  DateTime?
+
   pedido        Pedido         @relation(fields: [pedido_id], references: [id])
   despieceTipos DespieceTipo[]
   planos        PlanoPedido[]
@@ -140,20 +149,21 @@ model ModuloPartida {
 }
 
 model DespieceTipo {
-  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  modulo_id    String             @db.Uuid
-  familia      String
-  articulo     String
-  color        String
-  descripcion  String? // tArticuloDescripciones.descripcion para familia/articulo de la pieza (mismo join que Modulo.descripcion, §3.3) — nullable, el catálogo puede no tener descripción para algún par familia/articulo
-  medida1      Decimal
-  medida2      Decimal
-  medida3      Decimal? // diseño.md §3.4/§3.6 no traen medida3 para piezas (solo L/P) — nullable hasta que haya una fuente
-  idCatalogo   Int
-  unidades     Int
-  estado       DespieceTipoEstado @default(PENDIENTE)
-  creado_en    DateTime           @default(now())
-  eliminado_en DateTime?
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  modulo_id      String             @db.Uuid
+  familia        String
+  articulo       String
+  color          String
+  descripcion    String? // tArticuloDescripciones.descripcion para familia/articulo de la pieza (mismo join que Modulo.descripcion, §3.3) — nullable, el catálogo puede no tener descripción para algún par familia/articulo
+  medida1        Decimal
+  medida2        Decimal
+  medida3        Decimal? // diseño.md §3.4/§3.6 no traen medida3 para piezas (solo L/P) — nullable hasta que haya una fuente
+  idCatalogo     Int
+  unidades       Int
+  se_termolamina Boolean            @default(false) // el tablero hijo es MDF y no es pata curva (sync/termolaminado.ts)
+  estado         DespieceTipoEstado @default(PENDIENTE)
+  creado_en      DateTime           @default(now())
+  eliminado_en   DateTime?
 
   modulo        Modulo        @relation(fields: [modulo_id], references: [id])
   piezasFisicas PiezaFisica[]
