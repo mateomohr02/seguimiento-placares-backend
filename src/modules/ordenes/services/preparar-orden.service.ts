@@ -27,10 +27,20 @@ export interface ModuloPreparado {
   termo_partida: number;
 }
 
+/** Módulo cuya partida nombra piezas termolaminadas pero que no tiene piezas de corte: no se carga como módulo. */
+export interface ModuloSinPiezas {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  termo_partida: number;
+}
+
 export interface PedidoPreparado {
   codigo_pedido: string;
   info: TeowinPedidoInfo | null;
   modulos: ModuloPreparado[];
+  /** Informativo (no se carga ni se resuelve): módulos con termolaminado en la partida y sin piezas de corte. */
+  sin_piezas: ModuloSinPiezas[];
 }
 
 export interface OrdenPreparada {
@@ -116,7 +126,23 @@ export async function prepararOrden(codigoOrdenFabricacion: number): Promise<Ord
       };
     });
 
-    return { codigo_pedido: codigoPedido, info: pedidosInfo[i], modulos };
+    // Módulos del pedido con termolaminado en la partida pero sin ninguna pieza de corte según la regla del tablero:
+    // no entran a la base (un módulo sin piezas quedaría PENDIENTE para siempre), pero se informan en la previsualización.
+    const sin_piezas: ModuloSinPiezas[] = [];
+    for (const r of partidasRows) {
+      if (r.pedido !== codigoPedido || moduloIds.includes(r.modulo_id)) continue;
+      const termo_partida = termoDePartida(normalizarTexto(r.descripcion_partida), r.uds ?? 1);
+      if (termo_partida <= 0) continue;
+      const info = modulosInfo.find((m) => m.modulo_id === r.modulo_id);
+      sin_piezas.push({
+        pedido: codigoPedido,
+        modulo_id: r.modulo_id,
+        descripcion: info?.descripcion_mueble ?? (normalizarTexto(r.titulo_partida) || `Módulo ${r.modulo_id}`),
+        termo_partida,
+      });
+    }
+
+    return { codigo_pedido: codigoPedido, info: pedidosInfo[i], modulos, sin_piezas };
   });
 
   return { cabecera, pedidos };
@@ -141,6 +167,8 @@ export interface PedidoPreviewDTO {
   termo_partida: number;
   coincide: boolean;
   modulos: ModuloPreviewDTO[];
+  /** Solo informativo: módulos cuya partida nombra termolaminado pero no tienen piezas de corte (no se cargan). */
+  modulos_sin_piezas: ModuloSinPiezas[];
 }
 
 export interface OrdenPreviewDTO {
@@ -174,6 +202,7 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
       termo_partida,
       coincide: modulos.every((m) => m.coincide),
       modulos,
+      modulos_sin_piezas: p.sin_piezas,
     };
   });
   return {
