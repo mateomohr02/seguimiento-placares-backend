@@ -1,18 +1,16 @@
 import type { TeowinDespieceRow } from "./teowin-orden.types";
 
-// Una fila de despiece de TeoWin NO equivale siempre a una pieza física:
-// - Con etiqueta (filas en tdespieceLineaPresupuestoUnico): una pieza física
-//   por cada idUnico.
-// - Sin etiqueta, `unidades` puede ser fraccionario (los PZPP/PAN enteros sí
-//   tienen etiqueta; los fraccionarios, 0,5 / 0,25, no). Ej. los paneles PZPP/PAN
-//   del pedido 26-02149: dos filas de 0,5 (323 x 688) = un panel, y cuatro de
-//   0,25 (160 x 688) = otro panel. Contar una pieza por fila daba 6 en vez de 2
-//   (y antes de incluir PZPP, 0). Se agrupan por tipo (mismo módulo, familia,
-//   artículo, color y medidas) y se suman las unidades; cualquier resto
-//   fraccionario cuenta como una pieza más (hay que cortarla igual).
-// Las piezas sin etiqueta quedan con idUnico null: no se escanean, se dan por
-// cortadas con el botón manual (diseño.md §6, mismo caso que los fondos).
+// Cada fila de despiece de TeoWin (tdespieceLineaPresupuesto, ya filtrada por la regla del tablero) es una pieza
+// física ENTERA, aunque `unidades` sea fraccionario (0,5 / 0,25): esos valores describen cómo se parte el tablero
+// al cortarlo, no media pieza.
+// - Con etiquetas (filas en tdespieceLineaPresupuestoUnico): una pieza por cada idUnico de la fila (N etiquetas = N piezas).
+// - Sin etiquetas: `unidades` entero > 1 = esa cantidad de piezas; fraccionario (<= 1) = 1 pieza.
+// Filas distintas NUNCA se agrupan entre sí (un tipo de pieza por fila de despiece).
+// Las piezas sin etiqueta quedan con idUnico null: no se escanean, se dan por cortadas con el botón manual
+// (diseño.md §6, mismo caso que los fondos).
 export interface DespieceGrupo {
+  /** Fila de despiece de TeoWin (tdespieceLineaPresupuesto.codigo) de la que sale el grupo. */
+  pieza_tipo_id: number;
   pedido: string;
   modulo_id: number;
   familia: string;
@@ -22,25 +20,28 @@ export interface DespieceGrupo {
   medida1: number;
   medida2: number;
   pieza_descripcion: string | null;
+  se_termolamina: boolean;
   /** Un elemento por pieza física; null = sin etiqueta. */
   idUnicos: (number | null)[];
 }
 
 const EPSILON = 1e-6;
 
+/** Piezas físicas de una fila sin etiquetas, según su `unidades` (un fraccionario cuenta como una pieza entera). */
+export function piezasSinEtiqueta(unidades: number | null | undefined): number {
+  const u = Number(unidades);
+  if (!Number.isFinite(u) || u <= 1 + EPSILON) return 1;
+  return Math.ceil(u - EPSILON);
+}
+
 export function agruparDespiece(rows: TeowinDespieceRow[]): DespieceGrupo[] {
-  const grupos = new Map<string, DespieceGrupo & { unidadesSinEtiqueta: number }>();
+  const grupos = new Map<number, DespieceGrupo & { unidades: number }>();
 
   for (const r of rows) {
-    // Con etiqueta se agrupa por fila de despiece; sin etiqueta, por tipo.
-    const key =
-      r.idunico !== null
-        ? `u|${r.pieza_tipo_id}`
-        : `s|${r.pedido}|${r.modulo_id}|${r.familia}|${r.articulo}|${r.color}|${r.idCatalogo}|${r.medida1}|${r.medida2}`;
-
-    let g = grupos.get(key);
+    let g = grupos.get(r.pieza_tipo_id);
     if (!g) {
       g = {
+        pieza_tipo_id: r.pieza_tipo_id,
         pedido: r.pedido,
         modulo_id: r.modulo_id,
         familia: r.familia,
@@ -50,21 +51,18 @@ export function agruparDespiece(rows: TeowinDespieceRow[]): DespieceGrupo[] {
         medida1: r.medida1,
         medida2: r.medida2,
         pieza_descripcion: r.pieza_descripcion,
+        se_termolamina: r.se_termolamina,
         idUnicos: [],
-        unidadesSinEtiqueta: 0,
+        unidades: Number(r.unidades),
       };
-      grupos.set(key, g);
+      grupos.set(r.pieza_tipo_id, g);
     }
-
-    if (r.idunico !== null) g.idUnicos.push(r.idunico);
-    else g.unidadesSinEtiqueta += Number(r.unidades);
+    // Una fila con N etiquetas llega como N filas del LEFT JOIN (una por idUnico); sin etiquetas, como una sola con idunico null.
+    if (r.idunico !== null && !g.idUnicos.includes(r.idunico)) g.idUnicos.push(r.idunico);
   }
 
-  return [...grupos.values()].map(({ unidadesSinEtiqueta, ...g }) => {
-    if (g.idUnicos.length === 0) {
-      const cantidad = Math.max(1, Math.ceil(unidadesSinEtiqueta - EPSILON));
-      g.idUnicos = Array.from({ length: cantidad }, () => null);
-    }
+  return [...grupos.values()].map(({ unidades, ...g }) => {
+    if (g.idUnicos.length === 0) g.idUnicos = Array.from({ length: piezasSinEtiqueta(unidades) }, () => null);
     return g;
   });
 }
