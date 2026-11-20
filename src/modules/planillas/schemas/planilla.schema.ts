@@ -73,7 +73,7 @@ export const FilaSchema = z.object({
   // Solo PVC: la fila es una tanda de mesas (tamaño + cantidad) con sus pedidos. En Lijado/Encolado se ignoran.
   mesa_tamano: z.preprocess(vacioANull, z.enum(MESA_TAMANOS, { errorMap: () => ({ message: "el tamaño de mesa debe ser CHICA o GRANDE" }) }).nullable()),
   mesa_cantidad: entero,
-  pedidos: z.array(PedidoTandaSchema).max(MAX_PEDIDOS_POR_TANDA, `una tanda admite hasta ${MAX_PEDIDOS_POR_TANDA} pedidos`).default([]),
+  pedidos: z.array(PedidoTandaSchema).max(MAX_PEDIDOS_POR_TANDA, `un registro admite hasta ${MAX_PEDIDOS_POR_TANDA} pedidos`).default([]),
 });
 export type FilaInput = z.infer<typeof FilaSchema>;
 

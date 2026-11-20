@@ -38,7 +38,7 @@ export function resolverTipos(filas: FilaInput[], persistidos: Map<string, TipoR
 // Reglas al cerrar la planilla (BORRADOR acepta filas incompletas). `tipos[i]` es el tipo de la fila i.
 export function validarGuardada(estacion: Estacion, filas: FilaInput[], tipos: TipoRegistro[]) {
   const pvc = estacion === "PVC";
-  if (filas.length === 0) throw new AppError(pvc ? "La planilla no tiene tandas: cargá al menos una." : "La planilla no tiene filas: cargá al menos un pedido.", 400);
+  if (filas.length === 0) throw new AppError(pvc ? "La planilla no tiene registros: cargá al menos uno." : "La planilla no tiene filas: cargá al menos un pedido.", 400);
   filas.forEach((f, i) => {
     const n = `Fila ${i + 1}: `;
     const tipo = tipos[i];
@@ -65,7 +65,7 @@ export function validarGuardada(estacion: Estacion, filas: FilaInput[], tipos: T
       }
       if (muestras) return;
       if (vistos.has(p.pedido_codigo)) {
-        throw new AppError(`${n}el pedido ${p.pedido_codigo} está repetido en la tanda; cargalo una sola vez con el total de piezas.`, 400);
+        throw new AppError(`${n}el pedido ${p.pedido_codigo} está repetido en el registro; cargalo una sola vez con el total de piezas.`, 400);
       }
       vistos.add(p.pedido_codigo);
     });
