@@ -1,44 +1,77 @@
 import { prisma } from "../../../config/prisma";
 import { AppError } from "../../../utils/AppError";
-import {
-  fetchModulosDePedido,
-  fetchOrdenCabecera,
-  fetchOrdenDespiece,
-  fetchPedidoInfo,
-} from "../../sync/teowin-orden.queries";
-import { agruparDespiece } from "../../sync/agrupar-despiece";
-import { lineaDeModulo } from "../../sync/linea-producto";
-import { cargarPartidasDeOrden, partidaDesdeRow } from "../../sync/partida";
+import { partidaDesdeRow } from "../../sync/partida";
+import { claveModulo, resolverModuloTermo, type ResolucionTermo, type TermoResuelto } from "../../sync/termolaminado";
+import { prepararOrden } from "./preparar-orden.service";
+
+export interface ModuloPendienteDTO {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  termo_despiece: number;
+  termo_partida: number;
+}
 
 // diseño.md §5 / §3.6 — "Agregar orden": trae la cabecera y todas las
 // piezas de corte de la orden (placares y cocinas: catálogos 4 y 3) desde TeoWin (solo lectura) y las escribe
 // en la base propia dentro de una única transacción. Si ya existe una
-// orden activa con el mismo codigoOrdenFabricacion, el índice único parcial
-// (§8.3) hace fallar el INSERT — la violación se traduce a un 409 en
-// errorController, no se maneja acá silenciosamente.
-export async function syncOrdenFromTeowin(codigoOrdenFabricacion: number) {
-  const cabecera = await fetchOrdenCabecera(codigoOrdenFabricacion);
-  if (!cabecera) {
-    throw new AppError(`No se encontró la orden ${codigoOrdenFabricacion} en TeoWin.`, 404);
+// orden activa con el mismo codigoOrdenFabricacion, prepararOrden responde 409 (y, por si hubo una carga
+// simultánea, el índice único parcial (§8.3) hace fallar el INSERT: errorController lo traduce a 409).
+//
+// Termolaminado: el servidor recalcula todo (despiece y partida por módulo). Los módulos donde despiece y
+// partida coinciden quedan COINCIDE; los que difieren necesitan una resolución (DESPIECE, PARTIDA o MANUAL).
+// Si falta alguna, responde 422 con la lista de pendientes y NO escribe nada.
+export async function syncOrdenFromTeowin(
+  codigoOrdenFabricacion: number,
+  resoluciones: ResolucionTermo[] = [],
+  usuario: string,
+) {
+  const preparada = await prepararOrden(codigoOrdenFabricacion);
+  const { cabecera } = preparada;
+
+  // Resolución de cada módulo (antes de abrir la transacción: si algo falla, no se escribe nada).
+  const porClave = new Map<string, ResolucionTermo>();
+  for (const r of resoluciones) {
+    const k = claveModulo(r.pedido, r.modulo_id);
+    if (porClave.has(k)) throw new AppError(`Hay dos resoluciones para el módulo ${r.modulo_id} del pedido ${r.pedido}.`, 400);
+    porClave.set(k, r);
+  }
+  const conocidos = new Set(preparada.pedidos.flatMap((p) => p.modulos.map((m) => claveModulo(m.pedido, m.modulo_id))));
+  for (const [k, r] of porClave) {
+    if (!conocidos.has(k)) throw new AppError(`El módulo ${r.modulo_id} del pedido ${r.pedido} no pertenece a la orden.`, 400);
   }
 
-  const despieceRows = await fetchOrdenDespiece(codigoOrdenFabricacion);
-  if (despieceRows.length === 0) {
+  const resueltos = new Map<string, TermoResuelto>();
+  const pendientes: ModuloPendienteDTO[] = [];
+  for (const p of preparada.pedidos) {
+    for (const m of p.modulos) {
+      const k = claveModulo(m.pedido, m.modulo_id);
+      let r: TermoResuelto | null;
+      try {
+        r = resolverModuloTermo(m, porClave.get(k));
+      } catch (err) {
+        throw new AppError(err instanceof Error ? err.message : "Resolución inválida.", 400);
+      }
+      if (r) resueltos.set(k, r);
+      else {
+        pendientes.push({
+          pedido: m.pedido,
+          modulo_id: m.modulo_id,
+          descripcion: m.descripcion,
+          termo_despiece: m.termo_despiece,
+          termo_partida: m.termo_partida,
+        });
+      }
+    }
+  }
+  if (pendientes.length > 0) {
     throw new AppError(
-      `La orden ${codigoOrdenFabricacion} no tiene piezas de corte de placares ni cocinas.`,
+      `Hay ${pendientes.length} módulo(s) con diferencia entre despiece y partida sin resolver.`,
       422,
+      { pendientes },
     );
   }
-
-  const codigosPedido = [...new Set(despieceRows.map((r) => r.pedido))];
-
-  const pedidosInfo = await Promise.all(codigosPedido.map((codigo) => fetchPedidoInfo(codigo)));
-  const modulosPorPedido = await Promise.all(
-    codigosPedido.map((codigo) => fetchModulosDePedido(codigo)),
-  );
-
-  // Partida de cada módulo (una consulta por orden; si falla, los módulos quedan sin partida y el sync sigue).
-  const partidas = await cargarPartidasDeOrden(codigoOrdenFabricacion);
+  const ahora = new Date();
 
   return prisma.$transaction(async (tx) => {
     // La orden nueva entra al final de la cartera (posicion = la mayor + 1, contando también eliminadas y archivadas).
@@ -53,56 +86,40 @@ export async function syncOrdenFromTeowin(codigoOrdenFabricacion: number) {
       },
     });
 
-    for (let i = 0; i < codigosPedido.length; i++) {
-      const codigoPedido = codigosPedido[i];
-      const pedidoInfo = pedidosInfo[i];
-      const modulosInfo = modulosPorPedido[i];
-      const rowsDePedido = despieceRows.filter((r) => r.pedido === codigoPedido);
-
+    for (const p of preparada.pedidos) {
       const pedido = await tx.pedido.create({
         data: {
           orden_id: orden.id,
-          codigo_pedido: codigoPedido,
-          referencia: pedidoInfo?.referencia ?? "",
-          nombreComercial: pedidoInfo?.nombreComercial ?? "",
+          codigo_pedido: p.codigo_pedido,
+          referencia: p.info?.referencia ?? "",
+          nombreComercial: p.info?.nombreComercial ?? "",
           estado: "PENDIENTE",
         },
       });
 
-      const moduloIdsEnPedido = [...new Set(rowsDePedido.map((r) => r.modulo_id))];
-
-      for (const moduloId of moduloIdsEnPedido) {
-        const moduloInfo = modulosInfo.find((m) => m.modulo_id === moduloId);
-        const descripcionModulo =
-          moduloInfo?.descripcion_mueble ??
-          `${moduloInfo?.familia_mueble ?? ""} ${moduloInfo?.articulo_mueble ?? ""}`.trim();
-
-        // Una fila de TeoWin no siempre es una pieza física (ver agruparDespiece).
-        const rowsDeModulo = rowsDePedido.filter((r) => r.modulo_id === moduloId);
-        const gruposDeModulo = agruparDespiece(rowsDeModulo);
-
-        // Línea del módulo: catálogo de la fila raíz; si no, el dominante de sus piezas (linea-producto.ts).
-        const linea = lineaDeModulo(
-          moduloInfo?.idCatalogo,
-          rowsDeModulo.map((r) => r.idCatalogo),
-        );
-
+      for (const m of p.modulos) {
+        const termo = resueltos.get(claveModulo(m.pedido, m.modulo_id))!;
         const modulo = await tx.modulo.create({
           data: {
             pedido_id: pedido.id,
-            idEscena: moduloId,
-            descripcion: descripcionModulo || `Módulo ${moduloId}`,
-            linea,
+            idEscena: m.modulo_id,
+            descripcion: m.descripcion,
+            linea: m.linea,
             estado: "PENDIENTE",
+            termo_despiece: m.termo_despiece,
+            termo_partida: m.termo_partida,
+            termo_cantidad: termo.cantidad,
+            termo_origen: termo.origen,
+            termo_resuelto_por: termo.resuelto ? usuario : null,
+            termo_resuelto_en: termo.resuelto ? ahora : null,
           },
         });
 
-        const partida = partidas.get(`${codigoPedido}|${moduloId}`);
-        if (partida) {
-          await tx.moduloPartida.create({ data: { modulo_id: modulo.id, ...partidaDesdeRow(partida) } });
+        if (m.partida) {
+          await tx.moduloPartida.create({ data: { modulo_id: modulo.id, ...partidaDesdeRow(m.partida) } });
         }
 
-        for (const grupo of gruposDeModulo) {
+        for (const grupo of m.grupos) {
           const despieceTipo = await tx.despieceTipo.create({
             data: {
               modulo_id: modulo.id,
@@ -115,6 +132,7 @@ export async function syncOrdenFromTeowin(codigoOrdenFabricacion: number) {
               medida3: null,
               idCatalogo: grupo.idCatalogo,
               unidades: grupo.idUnicos.length,
+              se_termolamina: grupo.se_termolamina,
               estado: "PENDIENTE",
             },
           });
