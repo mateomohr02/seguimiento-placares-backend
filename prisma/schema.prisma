@@ -92,6 +92,8 @@ model Pedido {
   planos     PlanoPedido[]
   escenas    EscenaPedido[]
 
+  modulosTermoSinCorte ModuloTermoSinCorte[]
+
   planificacionItems PlanificacionItem[]
 
   @@map("pedido")
@@ -122,6 +124,29 @@ model Modulo {
   partida       ModuloPartida?
 
   @@map("modulo")
+}
+
+// Módulo cuya partida nombra termolaminado pero TeoWin no manda a cortar ninguna pieza. NO es un módulo del seguimiento
+// de corte (no tiene piezas ni estado: no afecta PENDIENTE/FINALIZADO). Solo guarda lo resuelto al cargar la orden,
+// que suma al total de termolaminado del pedido. Vigente = eliminado_en IS NULL (borrado lógico en cascada con la orden).
+model ModuloTermoSinCorte {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pedido_id          String    @db.Uuid
+  idEscena           Int
+  descripcion        String
+  termo_despiece     Int       @default(0)
+  termo_partida      Int
+  termo_cantidad     Int
+  termo_origen       String // DESPIECE | PARTIDA | MANUAL
+  termo_resuelto_por String
+  termo_resuelto_en  DateTime
+  creado_en          DateTime  @default(now())
+  eliminado_en       DateTime?
+
+  pedido Pedido @relation(fields: [pedido_id], references: [id])
+
+  @@index([pedido_id])
+  @@map("modulo_termo_sin_corte")
 }
 
 // Partida de TeoWin del módulo (fila de tpresupuestoLineas de su raíz de despiece): el detalle del presupuesto.

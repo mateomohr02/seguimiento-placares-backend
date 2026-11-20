@@ -126,7 +126,10 @@ export function resolverModuloTermo(m: ModuloTermo, r: ResolucionTermo | undefin
   return { origen: "MANUAL", cantidad: c, resuelto: true };
 }
 
-/** Total termolaminado de un pedido a partir de la cantidad de cada módulo; null si ninguno tiene valor. */
+/**
+ * Total termolaminado de un pedido a partir de la cantidad de cada módulo (incluidos los módulos sin piezas de corte,
+ * que aportan su cantidad resuelta); null si ninguno tiene valor.
+ */
 export function totalTermo(cantidades: (number | null | undefined)[]): number | null {
   let total: number | null = null;
   for (const c of cantidades) if (typeof c === "number") total = (total ?? 0) + c;

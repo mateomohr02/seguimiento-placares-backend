@@ -21,12 +21,16 @@ export async function infoPedidos(codigos: string[]): Promise<Map<string, InfoPe
   if (unicos.length === 0) return out;
   const pedidos = await prisma.pedido.findMany({
     where: { codigo_pedido: { in: unicos, mode: "insensitive" }, estado: { not: "ELIMINADO" }, orden: { estado: { not: "ELIMINADO" } } },
-    select: { codigo_pedido: true, modulos: { where: { estado: { not: "ELIMINADO" } }, select: { termo_cantidad: true } } },
+    select: {
+      codigo_pedido: true,
+      modulos: { where: { estado: { not: "ELIMINADO" } }, select: { termo_cantidad: true } },
+      modulosTermoSinCorte: { where: { eliminado_en: null }, select: { termo_cantidad: true } },
+    },
   });
   for (const p of pedidos) {
     const k = upper(p.codigo_pedido);
     const previo = out.get(k) ?? { existe: true, total: null as number | null };
-    for (const m of p.modulos) if (m.termo_cantidad !== null) previo.total = (previo.total ?? 0) + m.termo_cantidad;
+    for (const m of [...p.modulos, ...p.modulosTermoSinCorte]) if (m.termo_cantidad !== null) previo.total = (previo.total ?? 0) + m.termo_cantidad;
     out.set(k, previo);
   }
   return out;
@@ -93,15 +97,26 @@ async function pedidosConTotal(filtro: { q?: string; codigo?: string; limite: nu
     : filtro.q
       ? Prisma.sql`AND UPPER(pe."codigo_pedido") LIKE ${patron}`
       : Prisma.empty;
+  // Módulos de corte + módulos sin piezas de corte (modulo_termo_sin_corte): los dos suman al total del pedido.
   return prisma.$queryRaw<{ codigo: string; referencia: string | null; total: number }[]>`
-    SELECT UPPER(pe."codigo_pedido") AS codigo, MAX(pe."referencia") AS referencia, SUM(m."termo_cantidad")::int AS total
-    FROM "modulo" m
-    JOIN "pedido" pe ON pe."id" = m."pedido_id"
-    JOIN "orden" o ON o."id" = pe."orden_id"
-    WHERE m."estado" <> 'ELIMINADO' AND pe."estado" <> 'ELIMINADO' AND o."estado" <> 'ELIMINADO' AND m."termo_cantidad" IS NOT NULL
-      ${cond}
+    SELECT UPPER(t."codigo_pedido") AS codigo, MAX(t."referencia") AS referencia, SUM(t."cantidad")::int AS total
+    FROM (
+      SELECT pe."codigo_pedido", pe."referencia", m."termo_cantidad" AS cantidad
+      FROM "modulo" m
+      JOIN "pedido" pe ON pe."id" = m."pedido_id"
+      JOIN "orden" o ON o."id" = pe."orden_id"
+      WHERE m."estado" <> 'ELIMINADO' AND pe."estado" <> 'ELIMINADO' AND o."estado" <> 'ELIMINADO' AND m."termo_cantidad" IS NOT NULL
+        ${cond}
+      UNION ALL
+      SELECT pe."codigo_pedido", pe."referencia", s."termo_cantidad" AS cantidad
+      FROM "modulo_termo_sin_corte" s
+      JOIN "pedido" pe ON pe."id" = s."pedido_id"
+      JOIN "orden" o ON o."id" = pe."orden_id"
+      WHERE s."eliminado_en" IS NULL AND pe."estado" <> 'ELIMINADO' AND o."estado" <> 'ELIMINADO'
+        ${cond}
+    ) t
     GROUP BY 1
-    HAVING SUM(m."termo_cantidad") > 0
+    HAVING SUM(t."cantidad") > 0
     ORDER BY 1 DESC
     LIMIT ${filtro.limite}`;
 }

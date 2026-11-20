@@ -27,11 +27,17 @@ export interface ModuloPreparado {
   termo_partida: number;
 }
 
-/** Módulo cuya partida nombra piezas termolaminadas pero que no tiene piezas de corte: no se carga como módulo. */
+/**
+ * Módulo cuya partida nombra piezas termolaminadas pero que no tiene piezas de corte. No se carga como módulo del
+ * seguimiento de corte, pero se resuelve igual que el resto (despiece 0 contra partida N) y lo elegido suma al total
+ * del pedido (se guarda en modulo_termo_sin_corte).
+ */
 export interface ModuloSinPiezas {
   pedido: string;
   modulo_id: number;
   descripcion: string;
+  /** Siempre 0: el despiece no manda a cortar ninguna pieza de este módulo. */
+  termo_despiece: 0;
   termo_partida: number;
 }
 
@@ -39,7 +45,7 @@ export interface PedidoPreparado {
   codigo_pedido: string;
   info: TeowinPedidoInfo | null;
   modulos: ModuloPreparado[];
-  /** Informativo (no se carga ni se resuelve): módulos con termolaminado en la partida y sin piezas de corte. */
+  /** Módulos con termolaminado en la partida y sin piezas de corte: se resuelven como los demás, pero no son módulos de corte. */
   sin_piezas: ModuloSinPiezas[];
 }
 
@@ -127,7 +133,7 @@ export async function prepararOrden(codigoOrdenFabricacion: number): Promise<Ord
     });
 
     // Módulos del pedido con termolaminado en la partida pero sin ninguna pieza de corte según la regla del tablero:
-    // no entran a la base (un módulo sin piezas quedaría PENDIENTE para siempre), pero se informan en la previsualización.
+    // no entran como módulos (uno sin piezas quedaría PENDIENTE para siempre), pero se resuelven y suman al total del pedido.
     const sin_piezas: ModuloSinPiezas[] = [];
     for (const r of partidasRows) {
       if (r.pedido !== codigoPedido || moduloIds.includes(r.modulo_id)) continue;
@@ -138,6 +144,7 @@ export async function prepararOrden(codigoOrdenFabricacion: number): Promise<Ord
         pedido: codigoPedido,
         modulo_id: r.modulo_id,
         descripcion: info?.descripcion_mueble ?? (normalizarTexto(r.titulo_partida) || `Módulo ${r.modulo_id}`),
+        termo_despiece: 0,
         termo_partida,
       });
     }
@@ -159,6 +166,18 @@ export interface ModuloPreviewDTO {
   coincide: boolean;
 }
 
+export interface ModuloSinPiezasDTO extends ModuloSinPiezas {
+  /** Siempre false: despiece 0 contra una partida > 0, así que siempre hay que resolverlo. */
+  coincide: false;
+}
+
+// Contrato de los totales del pedido (el frontend calcula el total en vivo como
+// termo_despiece + Σ(elegido − despiece) sobre los módulos a resolver):
+//  - modulos[]: TODOS los módulos del pedido con piezas de corte (coincidan o no); `coincide` dice cuáles hay que resolver.
+//  - modulos_sin_piezas[]: los módulos sin piezas de corte (todos hay que resolverlos). No están en modulos[].
+//  - termo_despiece = Σ despiece de modulos[] (los sin piezas aportan 0).
+//  - termo_partida  = Σ partida de modulos[] + Σ partida de modulos_sin_piezas[].
+//  - coincide = todos los de modulos[] coinciden Y no hay modulos_sin_piezas.
 export interface PedidoPreviewDTO {
   codigo_pedido: string;
   referencia: string;
@@ -167,8 +186,7 @@ export interface PedidoPreviewDTO {
   termo_partida: number;
   coincide: boolean;
   modulos: ModuloPreviewDTO[];
-  /** Solo informativo: módulos cuya partida nombra termolaminado pero no tienen piezas de corte (no se cargan). */
-  modulos_sin_piezas: ModuloSinPiezas[];
+  modulos_sin_piezas: ModuloSinPiezasDTO[];
 }
 
 export interface OrdenPreviewDTO {
@@ -193,16 +211,18 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
       }),
     );
     const termo_despiece = modulos.reduce((n, m) => n + m.termo_despiece, 0);
-    const termo_partida = modulos.reduce((n, m) => n + m.termo_partida, 0);
+    const modulos_sin_piezas = p.sin_piezas.map((s): ModuloSinPiezasDTO => ({ ...s, coincide: false }));
+    const termo_partida =
+      modulos.reduce((n, m) => n + m.termo_partida, 0) + modulos_sin_piezas.reduce((n, m) => n + m.termo_partida, 0);
     return {
       codigo_pedido: p.codigo_pedido,
       referencia: p.info?.referencia ?? "",
       nombreComercial: p.info?.nombreComercial ?? "",
       termo_despiece,
       termo_partida,
-      coincide: modulos.every((m) => m.coincide),
+      coincide: modulos.every((m) => m.coincide) && modulos_sin_piezas.length === 0,
       modulos,
-      modulos_sin_piezas: p.sin_piezas,
+      modulos_sin_piezas,
     };
   });
   return {

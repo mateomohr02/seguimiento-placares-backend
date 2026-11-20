@@ -20,6 +20,8 @@ export interface ModuloPendienteDTO {
 //
 // Termolaminado: el servidor recalcula todo (despiece y partida por módulo). Los módulos donde despiece y
 // partida coinciden quedan COINCIDE; los que difieren necesitan una resolución (DESPIECE, PARTIDA o MANUAL).
+// Los módulos sin piezas de corte (partida con termolaminado, TeoWin no los corta) también se resuelven y se guardan
+// aparte (modulo_termo_sin_corte): no son módulos de corte, pero suman al total del pedido.
 // Si falta alguna, responde 422 con la lista de pendientes y NO escribe nada.
 export async function syncOrdenFromTeowin(
   codigoOrdenFabricacion: number,
@@ -36,7 +38,9 @@ export async function syncOrdenFromTeowin(
     if (porClave.has(k)) throw new AppError(`Hay dos resoluciones para el módulo ${r.modulo_id} del pedido ${r.pedido}.`, 400);
     porClave.set(k, r);
   }
-  const conocidos = new Set(preparada.pedidos.flatMap((p) => p.modulos.map((m) => claveModulo(m.pedido, m.modulo_id))));
+  const conocidos = new Set(
+    preparada.pedidos.flatMap((p) => [...p.modulos, ...p.sin_piezas].map((m) => claveModulo(m.pedido, m.modulo_id))),
+  );
   for (const [k, r] of porClave) {
     if (!conocidos.has(k)) throw new AppError(`El módulo ${r.modulo_id} del pedido ${r.pedido} no pertenece a la orden.`, 400);
   }
@@ -44,7 +48,8 @@ export async function syncOrdenFromTeowin(
   const resueltos = new Map<string, TermoResuelto>();
   const pendientes: ModuloPendienteDTO[] = [];
   for (const p of preparada.pedidos) {
-    for (const m of p.modulos) {
+    // Los módulos sin piezas de corte se resuelven igual que los demás (despiece 0 contra partida N).
+    for (const m of [...p.modulos, ...p.sin_piezas]) {
       const k = claveModulo(m.pedido, m.modulo_id);
       let r: TermoResuelto | null;
       try {
@@ -96,6 +101,23 @@ export async function syncOrdenFromTeowin(
           estado: "PENDIENTE",
         },
       });
+
+      for (const s of p.sin_piezas) {
+        const termo = resueltos.get(claveModulo(s.pedido, s.modulo_id))!;
+        await tx.moduloTermoSinCorte.create({
+          data: {
+            pedido_id: pedido.id,
+            idEscena: s.modulo_id,
+            descripcion: s.descripcion,
+            termo_despiece: s.termo_despiece,
+            termo_partida: s.termo_partida,
+            termo_cantidad: termo.cantidad,
+            termo_origen: termo.origen,
+            termo_resuelto_por: usuario,
+            termo_resuelto_en: ahora,
+          },
+        });
+      }
 
       for (const m of p.modulos) {
         const termo = resueltos.get(claveModulo(m.pedido, m.modulo_id))!;
