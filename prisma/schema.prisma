@@ -510,6 +510,18 @@ model PlanillaOperario {
   @@map("planilla_operario")
 }
 
+// Tipo de un registro de planilla (Lijado, Encolado, PVC). ANTERIOR solo existe en los registros previos a esta función.
+enum TipoRegistro {
+  ANTERIOR
+  PEDIDO
+  REPROCESO
+  RECLAMO
+  MUESTRAS
+  CANTOS
+
+  @@map("tipo_registro")
+}
+
 // Tamaño de las mesas de una tanda de PVC (diseño.md §14.12).
 enum MesaTamano {
   CHICA
@@ -540,6 +552,8 @@ model PlanillaFila {
   mesa_grande     Int?
   mesa_tamano     MesaTamano?
   mesa_cantidad   Int?
+  /// Tipo del registro (fila de Lijado/Encolado; tanda de PVC). ANTERIOR = registros previos a los tipos.
+  tipo            TipoRegistro @default(ANTERIOR)
   /// Borrado lógico: un ítem quitado de la planilla se conserva (con sus fotos) para el historial.
   eliminado_en    DateTime?
 
@@ -549,6 +563,7 @@ model PlanillaFila {
 
   @@index([planilla_id])
   @@index([pedido_codigo])
+  @@index([tipo, pedido_codigo])
   @@map("planilla_fila")
 }
 

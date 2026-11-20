@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AppError } from "../../../utils/AppError";
+import { TIPOS_REGISTRO } from "../tipo-registro";
 
 // Planillas de producción de Termolaminado (diseño.md §14).
 export const AREA_TERMOLAMINADO = "TERMOLAMINADO";
@@ -55,6 +56,9 @@ export type PedidoTandaInput = z.infer<typeof PedidoTandaSchema>;
 
 export const FilaSchema = z.object({
   id: z.string().uuid().optional(),
+  // Tipo del registro (fila de Lijado/Encolado, tanda de PVC). Obligatorio en filas nuevas; en una fila existente, si no
+  // viene, conserva el suyo. ANTERIOR solo se acepta en filas que ya eran ANTERIOR (ver tipo-registro.ts).
+  tipo: z.preprocess(vacioANull, z.enum(TIPOS_REGISTRO, { errorMap: () => ({ message: "el tipo debe ser PEDIDO, REPROCESO, RECLAMO, MUESTRAS o CANTOS" }) }).nullable()).transform((v) => v ?? undefined),
   hora_inicio: hora,
   hora_fin: hora,
   pedido_codigo: z.preprocess((v) => (typeof v === "string" ? v.trim().toUpperCase() : (v ?? "")), z.string().max(40)),
