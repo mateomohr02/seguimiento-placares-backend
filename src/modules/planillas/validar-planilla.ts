@@ -114,3 +114,10 @@ export function aplicarTipos(estacion: Estacion, filas: FilaInput[], tipos: Tipo
     return { ...f, tipo };
   });
 }
+
+/** Control de versión optimista del PUT: `undefined` = cliente viejo, sin control; `null` = el cliente cree que no existe. */
+export function versionVigente(actual: Date | null, enviada: string | null | undefined): boolean {
+  if (enviada === undefined) return true;
+  if (enviada === null || actual === null) return enviada === null && actual === null;
+  return new Date(enviada).getTime() === actual.getTime();
+}

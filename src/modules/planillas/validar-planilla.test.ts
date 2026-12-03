@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FilaSchema, type FilaInput } from "./schemas/planilla.schema";
-import { aplicarTipos, codigosAConsultar, resolverTipos, validarGuardada } from "./validar-planilla";
+import { aplicarTipos, codigosAConsultar, resolverTipos, validarGuardada, versionVigente } from "./validar-planilla";
 import type { InfoPedido, TipoRegistro } from "./tipo-registro";
 
 const fila = (p: Record<string, unknown>): FilaInput => FilaSchema.parse(p);
@@ -88,4 +88,16 @@ test("codigosAConsultar: solo PEDIDO/REPROCESO o sin tipo", () => {
     fila({ tipo: "REPROCESO", pedido_codigo: "D" }),
   ];
   assert.deepEqual(codigosAConsultar("LIJADO", filas), ["A", "C", "D"]);
+});
+
+test("versionVigente: ausente no controla; null solo si no existe; ISO compara por milisegundos", () => {
+  const d = new Date("2026-12-03T10:00:00.123Z");
+  assert.ok(versionVigente(d, undefined));
+  assert.ok(versionVigente(null, undefined));
+  assert.ok(versionVigente(null, null));
+  assert.ok(!versionVigente(d, null));
+  assert.ok(!versionVigente(null, d.toISOString()));
+  assert.ok(versionVigente(d, d.toISOString()));
+  assert.ok(!versionVigente(d, "2026-12-03T10:00:00.124Z"));
+  assert.ok(!versionVigente(d, "basura"));
 });

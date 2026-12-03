@@ -12,7 +12,7 @@ import {
   type FilaInput,
   type PlanillaBody,
 } from "../schemas/planilla.schema";
-import { aplicarTipos, codigosAConsultar, limpiarFilas, resolverTipos, validarGuardada, type FilaConTipo } from "../validar-planilla";
+import { aplicarTipos, codigosAConsultar, limpiarFilas, resolverTipos, validarGuardada, versionVigente, type FilaConTipo } from "../validar-planilla";
 import { calcularExcesos, mensajeExceso, sumarPorCodigo, type TipoRegistro } from "../tipo-registro";
 import { bloquearPedidos, cargadoPorPedido, infoPedidos } from "./tope-termolaminado.service";
 import { esMiembro, exigirAcceso, exigirVisible, puedeConfigurar, tiposVisibles, whereVisible } from "./acceso-planillas";
@@ -361,6 +361,11 @@ export async function guardarPlanilla(u: UsuarioAutenticado, estacionTrabajoId: 
         where: { estacion_trabajo_id_estacion_fecha: where },
         include: { filas: { where: { eliminado_en: null }, select: filaSelect, orderBy: { orden: "asc" } }, operarios_planilla: { orderBy: { orden: "asc" } } },
       });
+
+      // Una pestaña con la planilla vieja no puede pisar lo que otra cargó: se rechaza antes de escribir nada.
+      if (!versionVigente(existente?.actualizado_en ?? null, body.version)) {
+        throw new AppError("Esta planilla cambió en otra pestaña o equipo. Recargá para ver lo último.", 409, { motivo: "PLANILLA_DESACTUALIZADA" });
+      }
 
       if (existente?.estado === "GUARDADA" && body.estado === "BORRADOR") {
         throw new AppError("La planilla ya está guardada: guardá los cambios para corregirla.", 409);
