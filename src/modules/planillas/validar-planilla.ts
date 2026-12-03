@@ -47,7 +47,7 @@ export function validarGuardada(estacion: Estacion, filas: FilaInput[], tipos: T
     if (filaVacia(estacion, f)) throw new AppError(`${n}está vacía; completala o quitala.`, 400);
     if (!pvc && !f.pedido_codigo && !muestras) throw new AppError(`${n}falta el N° de pedido.`, 400);
     if (!f.hora_inicio) throw new AppError(`${n}falta la hora de inicio.`, 400);
-    if (cantos && !f.hora_fin) throw new AppError(`${n}falta la hora de fin.`, 400);
+    if (tipo !== "ANTERIOR" && !f.hora_fin) throw new AppError(`${n}falta la hora de fin.`, 400);
     if (!pvc) {
       if (!cantos && f.cantidad_piezas === null) throw new AppError(`${n}falta la cantidad de piezas.`, 400);
       return;

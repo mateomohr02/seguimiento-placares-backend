@@ -32,23 +32,25 @@ test("Lijado/Encolado: cierre según tipo", () => {
     validarGuardada("LIJADO", filas, tipos);
     return aplicarTipos("LIJADO", filas, tipos, OK, true)[0];
   };
-  assert.equal(cierra({ tipo: "PEDIDO", hora_inicio: "08:00", pedido_codigo: "26-02555", cantidad_piezas: 5 }).tipo, "PEDIDO");
+  assert.equal(cierra({ tipo: "PEDIDO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "26-02555", cantidad_piezas: 5 }).tipo, "PEDIDO");
   // PEDIDO sin total o inexistente se rechaza; REPROCESO con pedido cargado sin total pasa.
-  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", pedido_codigo: "SIN-TOTAL", cantidad_piezas: 5 }), /no tiene piezas a termolaminar/);
-  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", pedido_codigo: "NOEXISTE", cantidad_piezas: 5 }), /no está cargado en la app/);
-  assert.equal(cierra({ tipo: "REPROCESO", hora_inicio: "08:00", pedido_codigo: "SIN-TOTAL", cantidad_piezas: 500 }).cantidad_piezas, 500);
-  assert.throws(() => cierra({ tipo: "REPROCESO", hora_inicio: "08:00", pedido_codigo: "NOEXISTE", cantidad_piezas: 5 }), /no está cargado/);
+  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "SIN-TOTAL", cantidad_piezas: 5 }), /no tiene piezas a termolaminar/);
+  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "NOEXISTE", cantidad_piezas: 5 }), /no está cargado en la app/);
+  assert.equal(cierra({ tipo: "REPROCESO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "SIN-TOTAL", cantidad_piezas: 500 }).cantidad_piezas, 500);
+  assert.throws(() => cierra({ tipo: "REPROCESO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "NOEXISTE", cantidad_piezas: 5 }), /no está cargado/);
   // RECLAMO: formato HT-
-  assert.equal(cierra({ tipo: "RECLAMO", hora_inicio: "08:00", pedido_codigo: "ht-123", cantidad_piezas: 5 }).pedido_codigo, "HT-123");
-  assert.throws(() => cierra({ tipo: "RECLAMO", hora_inicio: "08:00", pedido_codigo: "26-02555", cantidad_piezas: 5 }), /HT-/);
+  assert.equal(cierra({ tipo: "RECLAMO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "ht-123", cantidad_piezas: 5 }).pedido_codigo, "HT-123");
+  assert.throws(() => cierra({ tipo: "RECLAMO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "26-02555", cantidad_piezas: 5 }), /HT-/);
   // MUESTRAS fija el código, ignora lo que venga y no exige código
-  assert.equal(cierra({ tipo: "MUESTRAS", hora_inicio: "08:00", pedido_codigo: "loquesea", cantidad_piezas: 3 }).pedido_codigo, "MUESTRA");
-  assert.equal(cierra({ tipo: "MUESTRAS", hora_inicio: "08:00", cantidad_piezas: 3 }).pedido_codigo, "MUESTRA");
+  assert.equal(cierra({ tipo: "MUESTRAS", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "loquesea", cantidad_piezas: 3 }).pedido_codigo, "MUESTRA");
+  assert.equal(cierra({ tipo: "MUESTRAS", hora_inicio: "08:00", hora_fin: "09:00", cantidad_piezas: 3 }).pedido_codigo, "MUESTRA");
   // CANTOS: código libre, hora fin obligatoria, sin cantidad
   const c = cierra({ tipo: "CANTOS", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "lo que sea", cantidad_piezas: 9 });
   assert.equal(c.cantidad_piezas, null);
   assert.throws(() => cierra({ tipo: "CANTOS", hora_inicio: "08:00", pedido_codigo: "X" }), /hora de fin/);
-  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", pedido_codigo: "26-02555" }), /cantidad de piezas/);
+  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", hora_fin: "09:00", pedido_codigo: "26-02555" }), /cantidad de piezas/);
+  // la hora de fin es obligatoria en todos los tipos al guardar
+  assert.throws(() => cierra({ tipo: "PEDIDO", hora_inicio: "08:00", pedido_codigo: "26-02555", cantidad_piezas: 5 }), /Fila 1: falta la hora de fin\./);
 });
 
 test("borrador: no rechaza códigos a medio tipear, pero respeta el tipo", () => {
@@ -64,7 +66,7 @@ test("PVC: tandas por tipo", () => {
     validarGuardada("PVC", filas, tipos);
     return aplicarTipos("PVC", filas, tipos, OK, true)[0];
   };
-  const base = { hora_inicio: "08:00", mesa_tamano: "GRANDE", mesa_cantidad: 2 };
+  const base = { hora_inicio: "08:00", hora_fin: "09:00", mesa_tamano: "GRANDE", mesa_cantidad: 2 };
   const ped = cierra({ ...base, tipo: "PEDIDO", pedidos: [{ pedido_codigo: "26-02555", cantidad_piezas: 5 }] });
   assert.equal(ped.pedidos.length, 1);
   assert.throws(() => cierra({ ...base, tipo: "PEDIDO", pedidos: [{ pedido_codigo: "SIN-TOTAL", cantidad_piezas: 5 }] }), /Fila 1, pedido 1 \(SIN-TOTAL\)/);
@@ -78,6 +80,7 @@ test("PVC: tandas por tipo", () => {
   assert.equal(c.mesa_cantidad, null);
   assert.equal(c.pedidos[0].cantidad_piezas, null);
   assert.throws(() => cierra({ tipo: "CANTOS", hora_inicio: "08:00", pedidos: [{ pedido_codigo: "libre" }] }), /hora de fin/);
+  assert.throws(() => cierra({ ...base, hora_fin: null, tipo: "PEDIDO", pedidos: [{ pedido_codigo: "26-02555", cantidad_piezas: 5 }] }), /hora de fin/);
 });
 
 test("codigosAConsultar: solo PEDIDO/REPROCESO o sin tipo", () => {

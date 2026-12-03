@@ -178,7 +178,9 @@ export const indicadoresPlanillas = definirHerramienta({
   nombre: "indicadores_planillas",
   titulo: "Indicadores de las planillas de Termolaminado",
   descripcion:
-    "Los mismos indicadores de la pantalla «Indicadores» de planillas, para un período: por planilla (Lijado, Encolado, PVC) días trabajados, registros, pedidos, piezas, minutos, piezas por hora y mesas de PVC; piezas por día; y la trazabilidad de los pedidos del período (completos, en proceso, con diferencia de piezas entre planillas). " +
+    "Los mismos indicadores de la pantalla «Indicadores» de planillas, para un período: por planilla (Lijado, Encolado, PVC) días trabajados, registros, pedidos, piezas (de todos los tipos de registro, con el desglose por tipo), minutos, piezas por hora y mesas de PVC; piezas por día; y el estado de los pedidos del período (completos, en proceso, sin total). " +
+    "Un pedido está completo cuando lo cargado como PEDIDO llega a su total de termolaminado en las tres planillas; cada pedido trae total, cargado y faltan por planilla. " +
+    "Los minutos y las cantidades por hora cuentan solo registros con hora de inicio y de fin (`registros_sin_hora` dice cuántos quedaron afuera). " +
     "Período: últimos 90 días por defecto, máximo 400. Solo sabe lo cargado en las planillas. El detalle de pedidos viene paginado. " +
     "Ejemplos: «cuántas piezas por hora se encolaron este mes», «cuántos pedidos pasaron por todas las planillas en octubre».",
   permisos: [PERMISOS.PLANILLAS_INDICADORES],
@@ -201,7 +203,7 @@ export const indicadoresPlanillas = definirHerramienta({
         por_planilla: ind.porEstacion,
         piezas_por_dia: ind.porDia,
         mesas_pvc_por_dia: ind.mesasPorDia,
-        pedidos: { total: ind.pedidos.total, completos: ind.pedidos.completos, en_proceso: ind.pedidos.enProceso, con_diferencia: ind.pedidos.conDiferencia, paginacion, detalle: items },
+        pedidos: { total: ind.pedidos.total, completos: ind.pedidos.completos, en_proceso: ind.pedidos.enProceso, sin_total: ind.pedidos.sinTotal, paginacion, detalle: items },
       },
     };
   },
