@@ -1,20 +1,21 @@
-// Siembra la base de PRUEBA con partes de producción de ejemplo de Termolaminado (Lijado → Encolado → PVC),
-// con el estilo de las planillas de papel (diseño.md §14). Solo corre contra `Neostone_test`.
-//   npm run termolaminado:sembrar
-// Reemplaza todas las planillas (y sus fotos y versiones) de 2026-10-05 al 2026-10-16. Si la lista de
-// estación de trabajo termolaminado1 no existe la crea; la deja con su estado
-// "Listo Termolaminado" y las tres planillas (operarios históricos Fabián y Carlos), y siembra la planificación de ejemplo (las planificaciones TERMOLAMINADO por semana y CALIDAD por día, que son independientes de las estaciones; además se le asigna una a cada estación sembrada: «termolaminado1» -> Termolaminado y «calidad1» -> Calidad).
-// En PVC cada fila es una TANDA de mesas (diseño.md §14.12): 1 a 3 pedidos del día, tamaño y cantidad de mesas.
-// Las fotos de PVC son imágenes de relleno.
-import { Prisma, type PlanillaEstacion } from "@prisma/client";
+// Siembra la base de PRUEBA con planillas de ejemplo de Termolaminado (Lijado → Encolado → PVC) con tipos de registro,
+// para ver los indicadores y la trazabilidad (diseño.md §14.16). Solo corre contra `Neostone_test`.
+//   npm run termolaminado:sembrar                     (planillas)
+//   npm run termolaminado:sembrar -- --planificacion  (además, la planificación de ejemplo de septiembre/octubre)
+// Usa su propia estación de trabajo «Demo Termolaminado» (la crea si falta) y en cada corrida reemplaza SOLO las planillas
+// de esa estación: no toca otras estaciones ni sus planillas. Cubre los últimos 10 días hábiles hasta hoy (hoy queda en borrador).
+// Registros PEDIDO solo sobre pedidos reales con total de termolaminado y sin pasarse del tope (cuenta lo ya cargado en
+// otras estaciones): unos llegan al total en las 3 planillas (Completo), otros quedan En proceso. Además hay Reproceso
+// (uno sobre un pedido sin total → «Sin total»), Reclamo, Muestras y Cantos. Las fotos de PVC son imágenes de relleno.
+import { Prisma, type PlanillaEstacion, type TipoRegistro } from "@prisma/client";
 import { deflateSync, crc32 } from "node:zlib";
 import { prisma } from "../src/config/prisma";
+import { cargadoPorPedido, infoPedidos } from "../src/modules/planillas/services/tope-termolaminado.service";
 
-const DESDE = "2026-10-05";
-const HASTA = "2026-10-16";
 const AREA = "TERMOLAMINADO"; // área de las planillas de producción (planilla_produccion.area)
-const ESTACION_TRABAJO = "termolaminado1";
-const USUARIO = "termolaminado1"; // autor que queda en creado_por / modificado_por de lo sembrado
+const ESTACION_TRABAJO = "Demo Termolaminado";
+const USUARIO = "siembra-demo"; // autor que queda en creado_por / modificado_por de lo sembrado
+const DIAS_HABILES = 10;
 
 // Generador pseudoaleatorio con semilla fija (la siembra es repetible).
 let semilla = 20261019;
@@ -29,14 +30,6 @@ const COLORES = ["MAC", "NM", "BB", "CAJUN", "HG", "GG", "NS"];
 const OBSERVACIONES = ["", "", "", "Completo", "Sin novedades", "Falta una pieza, sigue mañana", "Cocina final", "Pieza con golpe, se rehace"];
 const COLOCACION = ["Completa", "Solo laterales", "Frentes", "Completa, 2 mm", "Frentes y tapas"];
 const PERFILADO = ["Perfilado OK", "Corte a medida", "Perfilado y lijado de canto", ""];
-
-const diasHabiles = (desde: string, hasta: string) => {
-  const out: string[] = [];
-  for (let d = new Date(`${desde}T00:00:00Z`); d <= new Date(`${hasta}T00:00:00Z`); d = new Date(d.getTime() + 86_400_000)) {
-    if (d.getUTCDay() >= 1 && d.getUTCDay() <= 5) out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
-};
 
 // PNG liso de relleno (64×64) para las fotos de ejemplo.
 function png(r: number, g: number, b: number): Buffer {
@@ -56,17 +49,6 @@ function png(r: number, g: number, b: number): Buffer {
   ihdr.writeUInt32BE(w, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
-
-interface Pedido {
-  codigo: string;
-  piezas: number;
-  color: string;
-  /** Día (índice en los días hábiles) en que entra a Lijado. */
-  inicio: number;
-  /** Hasta qué estación llegó: 1 = Lijado, 2 = Encolado, 3 = PVC. */
-  llega: number;
-  nota?: string;
 }
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
@@ -160,6 +142,25 @@ async function sembrarPlanificacion(listoTermoId: string) {
   console.log(`Planificación sembrada: ${items} filas (Termolaminado: ${pedidos.length} sobre pedidos reales y 1 sin pedido; Calidad: ${calidadPedidos.length} sobre pedidos reales y 1 sin pedido).`);
 }
 
+// Últimos `n` días hábiles hasta hoy (fecha local), en ISO.
+function ultimosDiasHabiles(n: number): string[] {
+  const out: string[] = [];
+  for (let d = new Date(); out.length < n; d = new Date(d.getTime() - 86_400_000)) {
+    if (d.getDay() >= 1 && d.getDay() <= 5) out.unshift(d.toLocaleDateString("sv-SE"));
+  }
+  return out;
+}
+
+/** Un registro a sembrar: fila de Lijado/Encolado, o pedido de una tanda de PVC (`tanda` agrupa los de la misma tanda). */
+interface Reg {
+  estacion: PlanillaEstacion;
+  dia: number;
+  tipo: TipoRegistro;
+  codigo: string;
+  piezas: number | null;
+  tanda?: string;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL ?? "";
   if (!/\/Neostone_test(\?|$)/.test(url)) {
@@ -167,18 +168,11 @@ async function main() {
     process.exit(1);
   }
 
-  // Estación de trabajo termolaminado1 (diseño.md §17): las tres planillas y el estado "Listo Termolaminado". Los
-  // operarios de las planillas sembradas son nombres históricos (sin usuario, bloqueados), como los de antes de las estaciones.
-  for (const [orden, [nombre, color]] of ([["Listo Termolaminado", "#16a34a"], ["Listo Mecanizado", "#2563eb"]] as const).entries()) {
-    await prisma.estadoProduccion.upsert({ where: { nombre }, update: { color }, create: { nombre, color, orden } });
-  }
-  const listoTermo = await prisma.estadoProduccion.findUniqueOrThrow({ where: { nombre: "Listo Termolaminado" } });
+  const listoTermo =
+    (await prisma.estadoProduccion.findUnique({ where: { nombre: "Listo Termolaminado" } })) ??
+    (await prisma.estadoProduccion.create({ data: { nombre: "Listo Termolaminado", color: "#16a34a", orden: 0 } }));
   let estacionTrabajo = await prisma.estacionTrabajo.findFirst({ where: { nombre: { equals: ESTACION_TRABAJO, mode: "insensitive" } } });
-  if (!estacionTrabajo) {
-    estacionTrabajo = await prisma.estacionTrabajo.create({ data: { nombre: ESTACION_TRABAJO, estado_id: listoTermo.id } });
-  }
-  // A la estación sembrada se le asigna la planificación TERMOLAMINADO (varias estaciones pueden tener la misma).
-  await prisma.estacionTrabajo.update({ where: { id: estacionTrabajo.id }, data: { plantilla_planificacion: "TERMOLAMINADO" } });
+  if (!estacionTrabajo) estacionTrabajo = await prisma.estacionTrabajo.create({ data: { nombre: ESTACION_TRABAJO, estado_id: listoTermo.id } });
   for (const planilla of ["LIJADO", "ENCOLADO", "PVC"] as PlanillaEstacion[]) {
     await prisma.estacionTrabajoPlanilla.upsert({
       where: { estacion_trabajo_id_planilla: { estacion_trabajo_id: estacionTrabajo.id, planilla } },
@@ -186,69 +180,73 @@ async function main() {
       create: { estacion_trabajo_id: estacionTrabajo.id, planilla },
     });
   }
-  const operarios = ["Fabián", "Carlos"];
 
-  const dias = diasHabiles(DESDE, HASTA);
+  // Se reemplaza lo sembrado antes (solo las planillas de la estación demo; filas, fotos y versiones caen en cascada).
+  const borradas = await prisma.planillaProduccion.deleteMany({ where: { estacion_trabajo_id: estacionTrabajo.id } });
+  console.log(`Planillas anteriores de «${ESTACION_TRABAJO}» borradas: ${borradas.count}`);
+
+  // Pedidos reales: cuánto se puede cargar sin pasarse del tope en ninguna planilla (lo de otras estaciones cuenta).
   const reales = await prisma.pedido.findMany({
     where: { estado: { not: "ELIMINADO" }, orden: { estado: { not: "ELIMINADO" } } },
     select: { id: true, codigo_pedido: true },
-    take: 6,
+    orderBy: { codigo_pedido: "asc" },
   });
   const idPorCodigo = new Map(reales.map((p) => [p.codigo_pedido.toUpperCase(), p.id]));
+  const codigos = [...idPorCodigo.keys()];
+  const [info, ...cargados] = await Promise.all([infoPedidos(codigos), ...(["LIJADO", "ENCOLADO", "PVC"] as const).map((e) => cargadoPorPedido(prisma, e, codigos))]);
+  const libres = codigos
+    .map((c) => ({ c, total: info.get(c)?.total ?? 0, libre: Math.min(...cargados.map((m) => (info.get(c)?.total ?? 0) - (m.get(c) ?? 0))) }))
+    .filter((p) => p.total >= 4 && p.libre === p.total && p.total <= 80) // sin nada cargado antes: el estado sale solo de la demo
+    .sort((a, b) => a.total - b.total || a.c.localeCompare(b.c));
+  const elegidos = libres.filter((_, i) => i % Math.max(1, Math.floor(libres.length / 8)) === 0).slice(0, 8);
+  const sinTotal = codigos.find((c) => info.get(c)?.existe && !info.get(c)?.total); // total nulo o 0 = «Sin total»
+  if (elegidos.length === 0) console.warn("No hay pedidos cargados con total de termolaminado libre: solo se siembran Reproceso, Reclamo, Muestras y Cantos.");
 
-  const pedidos: Pedido[] = [
-    { codigo: "JN2-00118", piezas: 10, color: "BB", inicio: 0, llega: 3 },
-    { codigo: "RO-01315", piezas: 24, color: "MAC", inicio: 0, llega: 3 },
-    { codigo: "RO-01228", piezas: 18, color: "MAC", inicio: 1, llega: 3 },
-    { codigo: "RO-01226", piezas: 16, color: "MAC", inicio: 1, llega: 3 },
-    { codigo: "S1-01017_001", piezas: 14, color: "NM", inicio: 2, llega: 3, nota: "Cocina final" },
-    { codigo: "VGS-00116_001", piezas: 22, color: "MAC", inicio: 3, llega: 3 },
-    { codigo: "VLA3-00205_001", piezas: 12, color: "CAJUN", inicio: 4, llega: 3 },
-    { codigo: "CR-03990_004", piezas: 9, color: "NM", inicio: 4, llega: 3 },
-    { codigo: "TR-01316_001", piezas: 30, color: "HG", inicio: 5, llega: 3, nota: "1 pieza dañada en encolado" },
-    { codigo: "CR-03913", piezas: 20, color: "GG", inicio: 6, llega: 3 },
-    { codigo: "CR-03821_003", piezas: 15, color: "NS", inicio: 7, llega: 3 },
-    { codigo: "MDQ-00630_001", piezas: 11, color: "BB", inicio: 7, llega: 2 },
-    { codigo: "PE-00182_001", piezas: 8, color: "CAJUN", inicio: 8, llega: 2 },
-    { codigo: "26-02689", piezas: 8, color: "NM", inicio: 8, llega: 1 },
-    { codigo: "26-02694", piezas: 5, color: "GG", inicio: 9, llega: 1 },
-    ...reales.slice(0, 3).map((p, i): Pedido => ({ codigo: p.codigo_pedido.toUpperCase(), piezas: entre(6, 20), color: elegir(COLORES), inicio: 3 + i * 2, llega: 3 })),
-  ];
-
-  // Una fila por pedido y estación, el día que le toca (Lijado: día d; Encolado: d o d+1; PVC: d+1 o d+2).
-  interface Fila {
-    estacion: PlanillaEstacion;
-    dia: number;
-    pedido: Pedido;
+  const dias = ultimosDiasHabiles(DIAS_HABILES);
+  const ultimo = dias.length - 1;
+  const en = (n: number) => Math.min(ultimo, n);
+  const regs: Reg[] = [];
+  // 0-2: llegan al total en las 3 planillas (Completo). 3-5: total en Lijado, mitad en Encolado (En proceso). 6-7: mitad en Lijado.
+  for (const [i, p] of elegidos.entries()) {
+    const d0 = en(i);
+    if (i < 3) {
+      const mitad = Math.ceil(p.total / 2);
+      regs.push({ estacion: "LIJADO", dia: d0, tipo: "PEDIDO", codigo: p.c, piezas: mitad });
+      regs.push({ estacion: "LIJADO", dia: en(d0 + 1), tipo: "PEDIDO", codigo: p.c, piezas: p.total - mitad });
+      regs.push({ estacion: "ENCOLADO", dia: en(d0 + 1), tipo: "PEDIDO", codigo: p.c, piezas: p.total });
+      regs.push({ estacion: "PVC", dia: en(d0 + 2), tipo: "PEDIDO", codigo: p.c, piezas: p.total });
+    } else if (i < 6) {
+      regs.push({ estacion: "LIJADO", dia: d0, tipo: "PEDIDO", codigo: p.c, piezas: p.total });
+      regs.push({ estacion: "ENCOLADO", dia: en(d0 + 2), tipo: "PEDIDO", codigo: p.c, piezas: Math.ceil(p.total / 2) });
+    } else {
+      regs.push({ estacion: "LIJADO", dia: d0, tipo: "PEDIDO", codigo: p.c, piezas: Math.ceil(p.total / 2) });
+    }
   }
-  const filas: Fila[] = [];
-  for (const p of pedidos) {
-    const e = Math.min(dias.length - 1, p.inicio + entre(0, 1));
-    const v = Math.min(dias.length - 1, e + entre(1, 2));
-    filas.push({ estacion: "LIJADO", dia: p.inicio, pedido: p });
-    if (p.llega >= 2) filas.push({ estacion: "ENCOLADO", dia: e, pedido: p });
-    if (p.llega >= 3) filas.push({ estacion: "PVC", dia: Math.max(v, e), pedido: p });
+  // Los otros tipos de registro.
+  if (elegidos[0]) regs.push({ estacion: "LIJADO", dia: en(5), tipo: "REPROCESO", codigo: elegidos[0].c, piezas: 2 });
+  if (sinTotal) regs.push({ estacion: "ENCOLADO", dia: en(4), tipo: "REPROCESO", codigo: sinTotal, piezas: 3 });
+  regs.push({ estacion: "LIJADO", dia: en(2), tipo: "RECLAMO", codigo: "HT-1234", piezas: 4 });
+  regs.push({ estacion: "PVC", dia: en(6), tipo: "RECLAMO", codigo: "HT-1240", piezas: 2, tanda: "reclamo" });
+  regs.push({ estacion: "LIJADO", dia: en(3), tipo: "MUESTRAS", codigo: "MUESTRA", piezas: 6 });
+  regs.push({ estacion: "PVC", dia: en(7), tipo: "MUESTRAS", codigo: "MUESTRA", piezas: 5, tanda: "muestras" });
+  if (elegidos[1]) {
+    regs.push({ estacion: "ENCOLADO", dia: en(6), tipo: "CANTOS", codigo: elegidos[1].c, piezas: null });
+    regs.push({ estacion: "PVC", dia: en(8), tipo: "CANTOS", codigo: elegidos[1].c, piezas: null, tanda: "cantos" });
   }
-
-  // Se reemplaza lo sembrado antes en el rango.
-  const borradas = await prisma.planillaProduccion.deleteMany({
-    where: { area: AREA, fecha: { gte: new Date(`${DESDE}T00:00:00Z`), lte: new Date(`${HASTA}T00:00:00Z`) } },
-  });
-  console.log(`Planillas anteriores del rango borradas: ${borradas.count}`);
 
   const colores = [[200, 170, 130], [60, 60, 60], [230, 230, 230], [150, 100, 60], [120, 120, 130]];
+  const operarios = ["Fabián", "Carlos"];
   let planillas = 0;
   let registros = 0;
   let fotos = 0;
-  const ultimoDia = dias.length - 1;
 
   for (const [d, fecha] of dias.entries()) {
     for (const estacion of ["LIJADO", "ENCOLADO", "PVC"] as PlanillaEstacion[]) {
-      const delDia = filas.filter((f) => f.estacion === estacion && f.dia === d);
+      const delDia = regs.filter((r) => r.estacion === estacion && r.dia === d);
       if (delDia.length === 0) continue;
-      const borrador = d === ultimoDia; // la última planilla de cada estación queda como borrador
+      const borrador = d === ultimo; // hoy queda en borrador
       const cierre = new Date(`${fecha}T20:30:00Z`);
-      const elegidos = rnd() < 0.5 ? operarios : [elegir(operarios)];
+      const elegidosOp = rnd() < 0.5 ? operarios : [elegir(operarios)];
       const creada = await prisma.planillaProduccion.create({
         data: {
           area: AREA,
@@ -256,8 +254,8 @@ async function main() {
           estacion_trabajo_id: estacionTrabajo.id,
           fecha: new Date(`${fecha}T00:00:00Z`),
           estado: borrador ? "BORRADOR" : "GUARDADA",
-          operarios: elegidos,
-          operarios_planilla: { create: elegidos.map((nombre, orden) => ({ nombre, bloqueado: true, orden })) },
+          operarios: elegidosOp,
+          operarios_planilla: { create: elegidosOp.map((nombre, orden) => ({ nombre, bloqueado: true, orden })) },
           creado_por: USUARIO,
           modificado_por: USUARIO,
           creado_en: new Date(`${fecha}T09:10:00Z`),
@@ -267,53 +265,56 @@ async function main() {
       });
       planillas++;
 
-      let reloj = estacion === "PVC" ? 7 * 60 + 40 : 6 * 60 + 10;
-      // Lijado y Encolado: un pedido por fila. PVC: tandas de 1 a 3 pedidos (el primero pone el color).
-      const grupos: Pedido[][] = [];
+      // Lijado y Encolado: un registro por fila. PVC: los PEDIDO del día en tandas de 1 a 3; los otros tipos, tanda propia.
+      const grupos: Reg[][] = [];
       if (estacion === "PVC") {
-        for (let i = 0; i < delDia.length; ) {
-          const n = Math.min(delDia.length - i, entre(1, 3));
-          grupos.push(delDia.slice(i, i + n).map((x) => x.pedido));
+        const pedidos = delDia.filter((r) => !r.tanda);
+        for (let i = 0; i < pedidos.length; ) {
+          const n = Math.min(pedidos.length - i, entre(1, 3));
+          grupos.push(pedidos.slice(i, i + n));
           i += n;
         }
+        for (const r of delDia.filter((x) => x.tanda)) grupos.push([r]);
       } else {
-        for (const x of delDia) grupos.push([x.pedido]);
+        for (const r of delDia) grupos.push([r]);
       }
+
+      let reloj = estacion === "PVC" ? 7 * 60 + 40 : 6 * 60 + 10;
       for (const [orden, grupo] of grupos.entries()) {
-        const p = grupo[0];
+        const r = grupo[0];
         const dur = entre(25, 110);
         const inicio = reloj;
-        const fin = borrador && orden === delDia.length - 1 ? null : reloj + dur;
+        const fin = borrador && orden === grupos.length - 1 ? null : reloj + dur; // el borrador de hoy tiene una fila en curso
         reloj += dur + entre(5, 25);
-
-        // Diferencia de piezas de ejemplo: un pedido pierde una pieza en Encolado.
-        const piezas = estacion === "ENCOLADO" && p.nota?.includes("dañada") ? p.piezas - 1 : p.piezas;
+        const pvc = estacion === "PVC";
+        const cantos = r.tipo === "CANTOS";
+        const piezas = grupo.reduce((t, x) => t + (x.piezas ?? 0), 0);
         const fila = await prisma.planillaFila.create({
           data: {
             planilla_id: creada.id,
             orden,
+            tipo: r.tipo,
             hora_inicio: hhmm(inicio),
             hora_fin: fin === null ? null : hhmm(fin),
-            pedido_codigo: estacion === "PVC" ? "" : p.codigo,
-            pedido_id: estacion === "PVC" ? null : (idPorCodigo.get(p.codigo) ?? null),
-            cantidad_piezas: estacion === "PVC" ? grupo.reduce((t, x) => t + x.piezas, 0) : piezas,
-            observaciones: p.nota && estacion !== "LIJADO" ? p.nota : elegir(OBSERVACIONES) || null,
-            colocacion_pvc: estacion === "PVC" ? elegir(COLOCACION) : null,
-            perfilado: estacion === "PVC" ? elegir(PERFILADO) || null : null,
-            colores: estacion === "PVC" ? p.color : null,
-            mesa_tamano: estacion === "PVC" ? elegir(["CHICA", "GRANDE"] as const) : null,
-            mesa_cantidad: estacion === "PVC" ? entre(1, 4) : null,
-            pedidos:
-              estacion === "PVC"
-                ? { create: grupo.map((x, j) => ({ orden: j, pedido_codigo: x.codigo, pedido_id: idPorCodigo.get(x.codigo) ?? null, cantidad_piezas: x.piezas })) }
-                : undefined,
+            pedido_codigo: pvc ? "" : r.codigo,
+            pedido_id: pvc ? null : (idPorCodigo.get(r.codigo) ?? null),
+            cantidad_piezas: cantos ? null : piezas,
+            observaciones: elegir(OBSERVACIONES) || null,
+            colocacion_pvc: pvc ? elegir(COLOCACION) : null,
+            perfilado: pvc ? elegir(PERFILADO) || null : null,
+            colores: pvc ? elegir(COLORES) : null,
+            mesa_tamano: pvc && !cantos ? elegir(["CHICA", "GRANDE"] as const) : null,
+            mesa_cantidad: pvc && !cantos ? entre(1, 4) : null,
+            pedidos: pvc
+              ? { create: grupo.map((x, j) => ({ orden: j, pedido_codigo: x.codigo, pedido_id: idPorCodigo.get(x.codigo) ?? null, cantidad_piezas: x.piezas ?? 0 })) }
+              : undefined,
           },
         });
         registros++;
-        if (estacion === "PVC") {
+        if (pvc) {
           for (let k = 0; k < elegir([0, 1, 1, 2]); k++) {
-            const [r, g, b] = elegir(colores);
-            const contenido = png(r, g, b);
+            const [cr, cg, cb] = elegir(colores);
+            const contenido = png(cr, cg, cb);
             await prisma.planillaFoto.create({ data: { fila_id: fila.id, mime: "image/png", tamano: contenido.length, contenido } });
             fotos++;
           }
@@ -324,7 +325,7 @@ async function main() {
 
   // Una planilla guardada corregida después, con su versión previa.
   const corregida = await prisma.planillaProduccion.findFirst({
-    where: { area: AREA, estacion: "LIJADO", estado: "GUARDADA" },
+    where: { estacion_trabajo_id: estacionTrabajo.id, estacion: "LIJADO", estado: "GUARDADA" },
     orderBy: { fecha: "asc" },
     include: { filas: { orderBy: { orden: "asc" } } },
   });
@@ -344,9 +345,11 @@ async function main() {
     console.log("Planilla corregida de ejemplo:", corregida.estacion, corregida.fecha.toISOString().slice(0, 10));
   }
 
-  await sembrarPlanificacion(listoTermo.id);
+  // La planificación de ejemplo borra y recarga filas de las planificaciones compartidas: solo si se pide.
+  if (process.argv.includes("--planificacion")) await sembrarPlanificacion(listoTermo.id);
 
-  console.log(`Sembrado: ${planillas} planillas, ${registros} registros, ${fotos} fotos (${DESDE} a ${HASTA}). Estación de trabajo: ${ESTACION_TRABAJO}.`);
+  console.log(`Sembrado: ${planillas} planillas, ${registros} registros, ${fotos} fotos (${dias[0]} a ${dias[ultimo]}). Estación de trabajo: ${ESTACION_TRABAJO}.`);
+  console.log(`Pedidos: ${elegidos.map((p) => `${p.c} (${p.total})`).join(", ") || "ninguno"}. Sin total (Reproceso): ${sinTotal ?? "ninguno"}.`);
 }
 
 main()

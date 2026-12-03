@@ -179,7 +179,7 @@ Otros comandos útiles:
 | `npm run escenas3d:reinterpretar` | Rehace las escenas 3D guardadas con la versión actual del intérprete, desde el `.3d` original de la base (`-- --todas`, `-- --nombre=26-02568`) |
 | `npm run escenas3d:probar -- <carpeta>` | Corre el intérprete sobre una carpeta de `.3d` (copias, nunca la de TeoWin) e informa tiempo, piezas, tamaño del JSON y problemas; no usa la base |
 | `npm run texturas3d:sincronizar` | Copia a la base todas las texturas de las carpetas de colores de TeoWin (catálogos 4, 3, 658 y decoración 641; ~60 MB; idempotente). Ver `diseño.md` §13.5 |
-| `npm run termolaminado:sembrar` | Siembra la base de **prueba** con partes de producción, planificación (las planificaciones Termolaminado y Calidad, que no dependen de las estaciones; se asigna Termolaminado a la estación sembrada y Calidad a una estación «calidad1») y estados de ejemplo de Termolaminado (diseño.md §14.7). Se niega a correr si `DATABASE_URL` no apunta a `Neostone_test` |
+| `npm run termolaminado:sembrar` | Siembra la base de **prueba** con planillas de ejemplo de Termolaminado para ver indicadores y trazabilidad: últimos 10 días hábiles, estación propia «Demo Termolaminado» (reemplaza solo sus planillas), todos los tipos de registro y pedidos completos, en proceso y sin total (`diseño.md` §14.16). `-- --planificacion` siembra además la planificación de ejemplo. Se niega a correr si `DATABASE_URL` no apunta a `Neostone_test`; correrlo con `node ../../infra/dev/lanzador.mjs npm run termolaminado:sembrar` |
 | `npm run usuario:sql -- "<nombre>" <rol> <pin>` | Imprime el `INSERT` para dar de alta un usuario (ver [Alta de usuarios](#alta-de-usuarios)) |
 
 ---
