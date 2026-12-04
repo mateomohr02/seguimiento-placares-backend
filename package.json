@@ -20,6 +20,7 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^5.22.0",
     "@types/earcut": "^3.0.0",
     "cors": "^2.8.6",
@@ -30,7 +31,8 @@
     "jszip": "^3.10.2",
     "mssql": "^12.7.2",
     "multer": "^2.5.0",
-    "zod": "^3.24.1"
+    "pdfjs-dist": "^6.5.438",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

@@ -406,6 +406,7 @@ model Usuario {
   planillasOperario          PlanillaOperario[]
   observacionesPlanificacion PlanificacionObservacion[]
   estadoProduccion           UsuarioEstadoProduccion?
+  tokensApi                  TokenApi[]
 
   @@index([rol_id])
   @@map("usuario")
@@ -809,4 +810,43 @@ model PlanificacionObservacionHistorial {
 
   @@index([observacion_id])
   @@map("planificacion_observacion_historial")
+}
+
+// Tokens de API del MCP (diseño.md §22). Se guarda solo el hash sha256 del token y su prefijo (para mostrarlo); el
+// secreto se ve una sola vez, al crearlo o regenerarlo. Siempre vencen. Borrado lógico (`eliminado_en`).
+// `creado_por` y `revocado_por` son ids de usuario sin FK (el historial no debe bloquear nada).
+model TokenApi {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuario_id    String    @db.Uuid
+  nombre        String
+  prefijo       String
+  hash          String    @unique
+  creado_por    String    @db.Uuid
+  creado_en     DateTime  @default(now()) @db.Timestamptz(3)
+  vence_en      DateTime  @db.Timestamptz(3)
+  ultimo_uso_en DateTime? @db.Timestamptz(3)
+  revocado_en   DateTime? @db.Timestamptz(3)
+  revocado_por  String?   @db.Uuid
+  eliminado_en  DateTime? @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuario_id], references: [id])
+
+  @@index([usuario_id])
+  @@map("token_api")
+}
+
+// Registro de cada llamada a una herramienta del MCP (y de cada subida). Se purga a los 90 días.
+model McpRegistro {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  token_id    String   @db.Uuid
+  usuario_id  String   @db.Uuid
+  herramienta String
+  argumentos  Json?
+  ok          Boolean
+  error       String?
+  duracion_ms Int
+  creado_en   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([creado_en])
+  @@map("mcp_registro")
 }

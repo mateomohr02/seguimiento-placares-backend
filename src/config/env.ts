@@ -35,6 +35,8 @@ const envSchema = z.object({
   // cierra las sesiones abiertas.
   SESSION_SECRET: z.string().min(16, "SESSION_SECRET debe tener al menos 16 caracteres."),
   SESSION_HORAS: z.coerce.number().positive().default(12),
+  // URL pública de la app (sin barra final): con ella el MCP arma los links a las pantallas (diseño.md §22).
+  APP_URL_PUBLICA: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).default("https://192.168.3.143")).transform((s) => s.replace(/\/+$/, "")),
 });
 
 export const env = envSchema.parse(process.env);
