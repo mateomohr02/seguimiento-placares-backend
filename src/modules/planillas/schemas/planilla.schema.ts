@@ -82,6 +82,8 @@ export const PlanillaBodySchema = z.object({
   /** `usuario_id` de las personas que trabajaron en esta planilla (miembros de la estación). */
   operarios: z.array(z.string().uuid("Un operario no es válido.")).max(40).default([]),
   filas: z.array(FilaSchema).max(60),
+  /** `actualizado_en` de la planilla tal como la cargó el cliente (null = no existía). Ausente: sin control de versión. */
+  version: z.string().max(40).nullable().optional(),
 });
 export type PlanillaBody = z.infer<typeof PlanillaBodySchema>;
 

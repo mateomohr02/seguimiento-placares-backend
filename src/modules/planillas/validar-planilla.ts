@@ -47,7 +47,7 @@ export function validarGuardada(estacion: Estacion, filas: FilaInput[], tipos: T
     if (filaVacia(estacion, f)) throw new AppError(`${n}está vacía; completala o quitala.`, 400);
     if (!pvc && !f.pedido_codigo && !muestras) throw new AppError(`${n}falta el N° de pedido.`, 400);
     if (!f.hora_inicio) throw new AppError(`${n}falta la hora de inicio.`, 400);
-    if (cantos && !f.hora_fin) throw new AppError(`${n}falta la hora de fin.`, 400);
+    if (tipo !== "ANTERIOR" && !f.hora_fin) throw new AppError(`${n}falta la hora de fin.`, 400);
     if (!pvc) {
       if (!cantos && f.cantidad_piezas === null) throw new AppError(`${n}falta la cantidad de piezas.`, 400);
       return;
@@ -113,4 +113,11 @@ export function aplicarTipos(estacion: Estacion, filas: FilaInput[], tipos: Tipo
     else verificar(f.pedido_codigo, "");
     return { ...f, tipo };
   });
+}
+
+/** Control de versión optimista del PUT: `undefined` = cliente viejo, sin control; `null` = el cliente cree que no existe. */
+export function versionVigente(actual: Date | null, enviada: string | null | undefined): boolean {
+  if (enviada === undefined) return true;
+  if (enviada === null || actual === null) return enviada === null && actual === null;
+  return new Date(enviada).getTime() === actual.getTime();
 }
