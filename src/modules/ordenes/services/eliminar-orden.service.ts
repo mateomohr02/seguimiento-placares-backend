@@ -31,6 +31,10 @@ export async function eliminarOrden(id: string) {
       where: { pedido: { orden_id: id }, estado: { not: "ELIMINADO" } },
       data: { estado: "ELIMINADO", eliminado_en: ahora },
     });
+    await tx.moduloTermoSinCorte.updateMany({
+      where: { pedido: { orden_id: id }, eliminado_en: null },
+      data: { eliminado_en: ahora },
+    });
     await tx.pedido.updateMany({
       where: { orden_id: id, estado: { not: "ELIMINADO" } },
       data: { estado: "ELIMINADO", eliminado_en: ahora },

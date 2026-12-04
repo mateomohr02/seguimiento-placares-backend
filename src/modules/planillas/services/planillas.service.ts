@@ -12,6 +12,9 @@ import {
   type FilaInput,
   type PlanillaBody,
 } from "../schemas/planilla.schema";
+import { aplicarTipos, codigosAConsultar, limpiarFilas, resolverTipos, validarGuardada, type FilaConTipo } from "../validar-planilla";
+import { calcularExcesos, mensajeExceso, sumarPorCodigo, type TipoRegistro } from "../tipo-registro";
+import { bloquearPedidos, cargadoPorPedido, infoPedidos } from "./tope-termolaminado.service";
 import { esMiembro, exigirAcceso, exigirVisible, puedeConfigurar, tiposVisibles, whereVisible } from "./acceso-planillas";
 
 // Planillas de producción de Termolaminado (diseño.md §14 y §17): una por estación de trabajo, tipo y día.
@@ -32,6 +35,7 @@ const filaSelect = {
   colores: true,
   mesa_tamano: true,
   mesa_cantidad: true,
+  tipo: true,
   // Solo PVC (tandas): los pedidos con las piezas de cada uno. En Lijado y Encolado queda vacío.
   pedidos: { select: pedidoTandaSelect, orderBy: { orden: "asc" } },
   fotos: {
@@ -231,52 +235,7 @@ export async function getVersion(u: UsuarioAutenticado, id: string) {
   };
 }
 
-// PVC: una fila es una tanda (mesas + pedidos). Lijado y Encolado: un pedido.
-const filaVacia = (estacion: Estacion, f: FilaInput) =>
-  !f.hora_inicio && !f.hora_fin && !f.observaciones &&
-  (estacion === "PVC"
-    ? !f.colocacion_pvc && !f.perfilado && !f.colores && !f.mesa_tamano && f.mesa_cantidad === null && f.pedidos.length === 0
-    : !f.pedido_codigo && f.cantidad_piezas === null && !f.colocacion_pvc && !f.perfilado && !f.colores);
-
-/** Descarta en silencio los pedidos de tanda totalmente vacíos (sin código y sin piezas); en Lijado/Encolado no hay pedidos. */
-function limpiarFilas(estacion: Estacion, filas: FilaInput[]): FilaInput[] {
-  return filas.map((f) => ({
-    ...f,
-    pedidos: estacion === "PVC" ? f.pedidos.filter((p) => p.pedido_codigo || (p.cantidad_piezas ?? 0) > 0) : [],
-  }));
-}
-
 const aMinutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
-
-// Reglas al cerrar la planilla (BORRADOR acepta filas incompletas).
-function validarGuardada(estacion: Estacion, filas: FilaInput[]) {
-  const pvc = estacion === "PVC";
-  if (filas.length === 0) throw new AppError(pvc ? "La planilla no tiene tandas: cargá al menos una." : "La planilla no tiene filas: cargá al menos un pedido.", 400);
-  filas.forEach((f, i) => {
-    const n = `Fila ${i + 1}: `;
-    if (filaVacia(estacion, f)) throw new AppError(`${n}está vacía; completala o quitala.`, 400);
-    if (!pvc && !f.pedido_codigo) throw new AppError(`${n}falta el N° de pedido.`, 400);
-    if (!f.hora_inicio) throw new AppError(`${n}falta la hora de inicio.`, 400);
-    if (!pvc) {
-      if (f.cantidad_piezas === null) throw new AppError(`${n}falta la cantidad de piezas.`, 400);
-      return;
-    }
-    if (!f.mesa_tamano) throw new AppError(`${n}falta el tamaño de las mesas (chica o grande).`, 400);
-    if (f.mesa_cantidad === null || f.mesa_cantidad < 1) throw new AppError(`${n}la cantidad de mesas tiene que ser al menos 1.`, 400);
-    if (f.pedidos.length === 0) throw new AppError(`${n}cargá al menos un pedido con sus piezas.`, 400);
-    const vistos = new Set<string>();
-    f.pedidos.forEach((p, j) => {
-      if (!p.pedido_codigo) throw new AppError(`${n}al pedido ${j + 1} le falta el N° de pedido.`, 400);
-      if (p.cantidad_piezas === null || p.cantidad_piezas < 1) {
-        throw new AppError(`${n}el pedido ${p.pedido_codigo} tiene que llevar al menos 1 pieza.`, 400);
-      }
-      if (vistos.has(p.pedido_codigo)) {
-        throw new AppError(`${n}el pedido ${p.pedido_codigo} está repetido en la tanda; cargalo una sola vez con el total de piezas.`, 400);
-      }
-      vistos.add(p.pedido_codigo);
-    });
-  });
-}
 
 function validarHoras(filas: FilaInput[]) {
   filas.forEach((f, i) => {
@@ -288,10 +247,11 @@ function validarHoras(filas: FilaInput[]) {
 
 // Deja en cada fila solo los campos de su estación. En PVC la fila es una tanda: pedido_codigo '' y cantidad_piezas = suma
 // de las piezas de sus pedidos (mesa_chica / mesa_grande quedaron sin uso).
-function normalizarFila(estacion: Estacion, f: FilaInput) {
+function normalizarFila(estacion: Estacion, f: FilaConTipo) {
   const pvc = estacion === "PVC";
-  const piezasPvc = f.pedidos.length === 0 ? null : f.pedidos.reduce((s, p) => s + (p.cantidad_piezas ?? 0), 0);
+  const piezasPvc = f.pedidos.length === 0 || f.tipo === "CANTOS" ? null : f.pedidos.reduce((s, p) => s + (p.cantidad_piezas ?? 0), 0);
   return {
+    tipo: f.tipo,
     hora_inicio: f.hora_inicio,
     hora_fin: f.hora_fin,
     pedido_codigo: pvc ? "" : f.pedido_codigo,
@@ -380,12 +340,14 @@ export async function guardarPlanilla(u: UsuarioAutenticado, estacionTrabajoId: 
   const ub: Ubicacion = { estacion_trabajo_id: et.id, estacion };
   exigirAcceso(u, ub);
   exigirTipo(et, estacion);
-  const filas = limpiarFilas(estacion, body.filas);
-  validarHoras(filas);
-  if (body.estado === "GUARDADA") validarGuardada(estacion, filas);
+  const filasIn = limpiarFilas(estacion, body.filas);
+  validarHoras(filasIn);
+  const estricto = body.estado === "GUARDADA";
 
   const usuario = u.nombre_completo;
-  const pedidos = await pedidosPorCodigo(estacion === "PVC" ? filas.flatMap((f) => f.pedidos.map((p) => p.pedido_codigo)) : filas.map((f) => f.pedido_codigo));
+  const pedidos = await pedidosPorCodigo(estacion === "PVC" ? filasIn.flatMap((f) => f.pedidos.map((p) => p.pedido_codigo)) : filasIn.map((f) => f.pedido_codigo));
+  // Pedidos vigentes y total de termolaminado de los códigos de filas PEDIDO/REPROCESO (o sin tipo todavía resuelto).
+  const info = await infoPedidos(codigosAConsultar(estacion, filasIn));
 
   let creando = false;
   const id = await prisma
@@ -404,6 +366,26 @@ export async function guardarPlanilla(u: UsuarioAutenticado, estacionTrabajoId: 
         throw new AppError("La planilla ya está guardada: guardá los cambios para corregirla.", 409);
       }
       if (!existente && !et.activa) throw new AppError(`La estación de trabajo ${et.nombre} está inactiva: no se pueden crear planillas nuevas.`, 409);
+
+      // Tipo de cada registro y sus reglas (diseño.md §14.14). Las filas ANTERIOR ya guardadas no se validan contra el tope.
+      const persistidos = new Map<string, TipoRegistro>((existente?.filas ?? []).map((x) => [x.id, x.tipo]));
+      const tipos = resolverTipos(filasIn, persistidos);
+      if (estricto) validarGuardada(estacion, filasIn, tipos);
+      const filas = aplicarTipos(estacion, filasIn, tipos, info, estricto);
+
+      // Tope por pedido (solo registros PEDIDO): lo cargado en otras planillas del mismo tipo + lo de este body.
+      const intentos = sumarPorCodigo(
+        filas.flatMap((f) =>
+          f.tipo !== "PEDIDO" ? [] : estacion === "PVC" ? f.pedidos.map((p) => ({ codigo: p.pedido_codigo, cantidad: p.cantidad_piezas ?? 0 })) : [{ codigo: f.pedido_codigo, cantidad: f.cantidad_piezas ?? 0 }],
+        ),
+      );
+      const aTopar = [...intentos.keys()].filter((c) => (info.get(c)?.total ?? 0) > 0);
+      if (aTopar.length > 0) {
+        await bloquearPedidos(tx, aTopar);
+        const cargados = await cargadoPorPedido(tx, estacion, aTopar, existente?.id);
+        const excesos = calcularExcesos(intentos, new Map(aTopar.map((c) => [c, info.get(c)?.total ?? null])), cargados);
+        if (excesos.length > 0) throw new AppError(excesos.map(mensajeExceso).join("; "), 409, excesos);
+      }
 
       const operarios = await resolverOperarios(tx, u, ub, existente?.estado ?? null, existente?.operarios_planilla ?? [], body.operarios);
       if (body.estado === "GUARDADA" && operarios.length === 0) throw new AppError("Para cerrar la planilla tiene que figurar al menos un operario.", 400);
@@ -546,6 +528,7 @@ export async function listarRegistros(u: UsuarioAutenticado, f: FiltrosRegistros
     select: {
       id: true,
       orden: true,
+      tipo: true,
       hora_inicio: true,
       hora_fin: true,
       pedido_codigo: true,
@@ -604,9 +587,11 @@ interface FilaTraza {
   estado: "BORRADOR" | "GUARDADA";
   observaciones: string | null;
   planilla_id: string;
+  tipo: TipoRegistro;
 }
 
 const filaTrazaSelect = {
+  tipo: true,
   hora_inicio: true,
   hora_fin: true,
   observaciones: true,
@@ -633,6 +618,7 @@ function aTraza(f: FilaTrazaDB, pedido_codigo: string, cantidad_piezas: number |
     estado: f.planilla.estado,
     observaciones: f.observaciones,
     planilla_id: f.planilla.id,
+    tipo: f.tipo,
   };
 }
 

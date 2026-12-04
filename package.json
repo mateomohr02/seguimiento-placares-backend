@@ -16,7 +16,8 @@
     "escenas3d:reinterpretar": "tsx scripts/escenas-3d-reinterpretar.ts",
     "escenas3d:probar": "tsx scripts/escenas-3d-probar.ts",
     "partidas:completar": "tsx scripts/partidas-completar.ts",
-    "termolaminado:sembrar": "tsx scripts/termolaminado-sembrar.ts"
+    "termolaminado:sembrar": "tsx scripts/termolaminado-sembrar.ts",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

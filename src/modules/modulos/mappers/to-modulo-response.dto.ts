@@ -27,6 +27,12 @@ export function toModuloResponseDTO(
     linea: modulo.linea,
     estado: modulo.estado,
     despieceTiposCount: modulo.despieceTipos.length,
+    termo_cantidad: modulo.termo_cantidad,
+    termo_origen: modulo.termo_origen,
+    termo_despiece: modulo.termo_despiece,
+    termo_partida: modulo.termo_partida,
+    termo_resuelto_por: modulo.termo_resuelto_por,
+    termo_resuelto_en: modulo.termo_resuelto_en ? modulo.termo_resuelto_en.toISOString() : null,
     partida: modulo.partida ? toPartidaDTO(modulo.partida, verPrecios) : null,
   };
 }

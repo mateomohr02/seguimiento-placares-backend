@@ -4,7 +4,7 @@ import { catchAsync } from "../../utils/catchAsync";
 import { sendResponse } from "../../utils/ApiResponse";
 import { AppError } from "../../utils/AppError";
 import { parseIdParam } from "../../utils/parseIdParam";
-import { requierePermiso } from "../auth/auth.middleware";
+import { requierePermiso, type UsuarioAutenticado } from "../auth/auth.middleware";
 import { PERMISOS } from "../auth/permisos";
 import { parsearPlanillaBody, parseEstacion } from "./schemas/planilla.schema";
 import {
@@ -18,6 +18,7 @@ import {
   sugerirPedidos,
   trazabilidadDePedido,
 } from "./services/planillas.service";
+import { getPedidoTermolaminado, getPedidoVigente, listarPedidosTermolaminado, listarPedidosVigentes } from "./services/tope-termolaminado.service";
 import {
   agregarFoto,
   eliminarFoto,
@@ -107,6 +108,52 @@ planillasRouter.get(
   "/pedidos-sugeridos",
   requierePermiso(PERMISOS.PLANILLAS_VER),
   catchAsync(async (req, res) => sendResponse(res, 200, await sugerirPedidos(req.usuario!, str(req.query.q) ?? ""))),
+);
+
+// Pedidos para registros PEDIDO: vigentes con total de termolaminado > 0, con `total`, `cargado` y `restante` en la planilla
+// `estacion`. `planilla_id` (opcional) excluye lo ya persistido de esa planilla (la que se está editando).
+const TopeQuery = z.object({
+  estacion: z.string(),
+  planilla_id: z.string().uuid().optional(),
+  q: z.string().max(40).optional(),
+  limite: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+function estacionVisible(u: UsuarioAutenticado, raw: string) {
+  const estacion = parseEstacion(raw);
+  if (!tiposVisibles(u).includes(estacion)) throw new AppError("No tenés acceso a esa planilla.", 403);
+  return estacion;
+}
+
+planillasRouter.get(
+  "/pedidos-termolaminado",
+  requierePermiso(PERMISOS.PLANILLAS_VER),
+  catchAsync(async (req, res) => {
+    const q = TopeQuery.parse(req.query);
+    return sendResponse(res, 200, await listarPedidosTermolaminado(estacionVisible(req.usuario!, q.estacion), q.planilla_id, q.q, q.limite));
+  }),
+);
+
+planillasRouter.get(
+  "/pedidos-termolaminado/:codigo",
+  requierePermiso(PERMISOS.PLANILLAS_VER),
+  catchAsync(async (req, res) => {
+    const q = TopeQuery.omit({ q: true, limite: true }).parse(req.query);
+    return sendResponse(res, 200, await getPedidoTermolaminado(String(req.params.codigo), estacionVisible(req.usuario!, q.estacion), q.planilla_id));
+  }),
+);
+
+// Pedidos vigentes cargados en la app (para registros REPROCESO), tengan o no piezas a termolaminar.
+planillasRouter.get(
+  "/pedidos-vigentes",
+  requierePermiso(PERMISOS.PLANILLAS_VER),
+  catchAsync(async (req, res) => sendResponse(res, 200, await listarPedidosVigentes(str(req.query.q) ?? ""))),
+);
+
+planillasRouter.get(
+  "/pedidos-vigentes/:codigo",
+  requierePermiso(PERMISOS.PLANILLAS_VER),
+  catchAsync(async (req, res) => sendResponse(res, 200, await getPedidoVigente(String(req.params.codigo)))),
 );
 
 planillasRouter.get(

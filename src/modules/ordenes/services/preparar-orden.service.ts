@@ -1,0 +1,240 @@
+import { prisma } from "../../../config/prisma";
+import { AppError } from "../../../utils/AppError";
+import {
+  fetchModulosDePedido,
+  fetchOrdenCabecera,
+  fetchOrdenDespiece,
+  fetchPartidasDeOrden,
+  fetchPedidoInfo,
+} from "../../sync/teowin-orden.queries";
+import type { TeowinOrdenCabecera, TeowinPartidaRow, TeowinPedidoInfo } from "../../sync/teowin-orden.types";
+import { agruparDespiece, type DespieceGrupo } from "../../sync/agrupar-despiece";
+import { lineaDeModulo } from "../../sync/linea-producto";
+import { normalizarTexto } from "../../sync/partida";
+import { coincide, termoDePartida } from "../../sync/termolaminado";
+import type { LineaProducto } from "@prisma/client";
+
+export interface ModuloPreparado {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  linea: LineaProducto;
+  grupos: DespieceGrupo[];
+  partida: TeowinPartidaRow | undefined;
+  /** Piezas físicas con se_termolamina según el despiece. */
+  termo_despiece: number;
+  /** Piezas termolaminadas que nombra el texto de la partida (× unidades de la partida). */
+  termo_partida: number;
+}
+
+/**
+ * Módulo cuya partida nombra piezas termolaminadas pero que no tiene piezas de corte. No se carga como módulo del
+ * seguimiento de corte, pero se resuelve igual que el resto (despiece 0 contra partida N) y lo elegido suma al total
+ * del pedido (se guarda en modulo_termo_sin_corte).
+ */
+export interface ModuloSinPiezas {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  /** Siempre 0: el despiece no manda a cortar ninguna pieza de este módulo. */
+  termo_despiece: 0;
+  termo_partida: number;
+}
+
+export interface PedidoPreparado {
+  codigo_pedido: string;
+  info: TeowinPedidoInfo | null;
+  modulos: ModuloPreparado[];
+  /** Módulos con termolaminado en la partida y sin piezas de corte: se resuelven como los demás, pero no son módulos de corte. */
+  sin_piezas: ModuloSinPiezas[];
+}
+
+export interface OrdenPreparada {
+  cabecera: TeowinOrdenCabecera;
+  pedidos: PedidoPreparado[];
+}
+
+// Todo lo que hace falta para cargar una orden, leído de TeoWin (solo lectura) y calculado, SIN escribir nada.
+// Lo usan la previsualización y la carga: validan lo mismo (orden inexistente, ya cargada, sin piezas de corte)
+// y el servidor recalcula siempre, así que la carga no depende de lo que el cliente vio en la previsualización.
+export async function prepararOrden(codigoOrdenFabricacion: number): Promise<OrdenPreparada> {
+  const cabecera = await fetchOrdenCabecera(codigoOrdenFabricacion);
+  if (!cabecera) {
+    throw new AppError(`No se encontró la orden ${codigoOrdenFabricacion} en TeoWin.`, 404);
+  }
+
+  const yaCargada = await prisma.orden.findFirst({
+    where: { codigoOrdenFabricacion: cabecera.numeroOrden, estado: { not: "ELIMINADO" } },
+    select: { id: true },
+  });
+  if (yaCargada) {
+    throw new AppError(`La orden ${codigoOrdenFabricacion} ya está cargada. Para volver a cargarla, eliminala primero.`, 409);
+  }
+
+  const despieceRows = await fetchOrdenDespiece(codigoOrdenFabricacion);
+  if (despieceRows.length === 0) {
+    throw new AppError(
+      `La orden ${codigoOrdenFabricacion} no tiene piezas de corte de placares ni cocinas.`,
+      422,
+    );
+  }
+
+  // Las partidas son necesarias para comparar el termolaminado: si TeoWin falla no se puede cargar la orden
+  // (cargarla sin partida dejaría todos los módulos como «con diferencia»).
+  let partidasRows: TeowinPartidaRow[];
+  try {
+    partidasRows = await fetchPartidasDeOrden(codigoOrdenFabricacion);
+  } catch (err) {
+    console.error(`[orden] no se pudieron leer las partidas de la orden ${codigoOrdenFabricacion}:`, err instanceof Error ? err.message : err);
+    throw new AppError("No se pudieron leer las partidas de la orden en TeoWin. Probá de nuevo en unos minutos.", 502);
+  }
+  const partidas = new Map<string, TeowinPartidaRow>();
+  for (const r of partidasRows) partidas.set(`${r.pedido}|${r.modulo_id}`, r);
+
+  const codigosPedido = [...new Set(despieceRows.map((r) => r.pedido))];
+  const pedidosInfo = await Promise.all(codigosPedido.map((codigo) => fetchPedidoInfo(codigo)));
+  const modulosPorPedido = await Promise.all(codigosPedido.map((codigo) => fetchModulosDePedido(codigo)));
+
+  const pedidos: PedidoPreparado[] = codigosPedido.map((codigoPedido, i) => {
+    const modulosInfo = modulosPorPedido[i];
+    const rowsDePedido = despieceRows.filter((r) => r.pedido === codigoPedido);
+    const moduloIds = [...new Set(rowsDePedido.map((r) => r.modulo_id))];
+
+    const modulos = moduloIds.map((moduloId): ModuloPreparado => {
+      const moduloInfo = modulosInfo.find((m) => m.modulo_id === moduloId);
+      const descripcion =
+        moduloInfo?.descripcion_mueble ??
+        `${moduloInfo?.familia_mueble ?? ""} ${moduloInfo?.articulo_mueble ?? ""}`.trim();
+
+      // Una fila de TeoWin no siempre es una pieza física (ver agruparDespiece).
+      const rowsDeModulo = rowsDePedido.filter((r) => r.modulo_id === moduloId);
+      const grupos = agruparDespiece(rowsDeModulo);
+
+      // Línea del módulo: catálogo de la fila raíz; si no, el dominante de sus piezas (linea-producto.ts).
+      const linea = lineaDeModulo(
+        moduloInfo?.idCatalogo,
+        rowsDeModulo.map((r) => r.idCatalogo),
+      );
+
+      const partida = partidas.get(`${codigoPedido}|${moduloId}`);
+      const termo_despiece = grupos.reduce((n, g) => n + (g.se_termolamina ? g.idUnicos.length : 0), 0);
+      const termo_partida = partida ? termoDePartida(normalizarTexto(partida.descripcion_partida), partida.uds ?? 1) : 0;
+
+      return {
+        pedido: codigoPedido,
+        modulo_id: moduloId,
+        descripcion: descripcion || `Módulo ${moduloId}`,
+        linea,
+        grupos,
+        partida,
+        termo_despiece,
+        termo_partida,
+      };
+    });
+
+    // Módulos del pedido con termolaminado en la partida pero sin ninguna pieza de corte según la regla del tablero:
+    // no entran como módulos (uno sin piezas quedaría PENDIENTE para siempre), pero se resuelven y suman al total del pedido.
+    const sin_piezas: ModuloSinPiezas[] = [];
+    for (const r of partidasRows) {
+      if (r.pedido !== codigoPedido || moduloIds.includes(r.modulo_id)) continue;
+      const termo_partida = termoDePartida(normalizarTexto(r.descripcion_partida), r.uds ?? 1);
+      if (termo_partida <= 0) continue;
+      const info = modulosInfo.find((m) => m.modulo_id === r.modulo_id);
+      sin_piezas.push({
+        pedido: codigoPedido,
+        modulo_id: r.modulo_id,
+        descripcion: info?.descripcion_mueble ?? (normalizarTexto(r.titulo_partida) || `Módulo ${r.modulo_id}`),
+        termo_despiece: 0,
+        termo_partida,
+      });
+    }
+
+    return { codigo_pedido: codigoPedido, info: pedidosInfo[i], modulos, sin_piezas };
+  });
+
+  return { cabecera, pedidos };
+}
+
+// ---- Previsualización -----------------------------------------------------------------------------------------
+
+export interface ModuloPreviewDTO {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  termo_despiece: number;
+  termo_partida: number;
+  coincide: boolean;
+}
+
+export interface ModuloSinPiezasDTO extends ModuloSinPiezas {
+  /** Siempre false: despiece 0 contra una partida > 0, así que siempre hay que resolverlo. */
+  coincide: false;
+}
+
+// Contrato de los totales del pedido (el frontend calcula el total en vivo como
+// termo_despiece + Σ(elegido − despiece) sobre los módulos a resolver):
+//  - modulos[]: TODOS los módulos del pedido con piezas de corte (coincidan o no); `coincide` dice cuáles hay que resolver.
+//  - modulos_sin_piezas[]: los módulos sin piezas de corte (todos hay que resolverlos). No están en modulos[].
+//  - termo_despiece = Σ despiece de modulos[] (los sin piezas aportan 0).
+//  - termo_partida  = Σ partida de modulos[] + Σ partida de modulos_sin_piezas[].
+//  - coincide = todos los de modulos[] coinciden Y no hay modulos_sin_piezas.
+export interface PedidoPreviewDTO {
+  codigo_pedido: string;
+  referencia: string;
+  nombreComercial: string;
+  termo_despiece: number;
+  termo_partida: number;
+  coincide: boolean;
+  modulos: ModuloPreviewDTO[];
+  modulos_sin_piezas: ModuloSinPiezasDTO[];
+}
+
+export interface OrdenPreviewDTO {
+  codigoOrdenFabricacion: number;
+  numeroOrdenCustom: string;
+  descripcion: string;
+  /** true si algún módulo tiene diferencia entre despiece y partida (hay que resolverlo para cargar la orden). */
+  hayDiferencias: boolean;
+  pedidos: PedidoPreviewDTO[];
+}
+
+export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
+  const pedidos = o.pedidos.map((p): PedidoPreviewDTO => {
+    const modulos = p.modulos.map(
+      (m): ModuloPreviewDTO => ({
+        pedido: m.pedido,
+        modulo_id: m.modulo_id,
+        descripcion: m.descripcion,
+        termo_despiece: m.termo_despiece,
+        termo_partida: m.termo_partida,
+        coincide: coincide(m),
+      }),
+    );
+    const termo_despiece = modulos.reduce((n, m) => n + m.termo_despiece, 0);
+    const modulos_sin_piezas = p.sin_piezas.map((s): ModuloSinPiezasDTO => ({ ...s, coincide: false }));
+    const termo_partida =
+      modulos.reduce((n, m) => n + m.termo_partida, 0) + modulos_sin_piezas.reduce((n, m) => n + m.termo_partida, 0);
+    return {
+      codigo_pedido: p.codigo_pedido,
+      referencia: p.info?.referencia ?? "",
+      nombreComercial: p.info?.nombreComercial ?? "",
+      termo_despiece,
+      termo_partida,
+      coincide: modulos.every((m) => m.coincide) && modulos_sin_piezas.length === 0,
+      modulos,
+      modulos_sin_piezas,
+    };
+  });
+  return {
+    codigoOrdenFabricacion: o.cabecera.numeroOrden,
+    numeroOrdenCustom: o.cabecera.numeroOrdenCustom,
+    descripcion: o.cabecera.descripcion,
+    hayDiferencias: pedidos.some((p) => !p.coincide),
+    pedidos,
+  };
+}
+
+// POST /ordenes/previsualizar: consulta TeoWin y devuelve lo que se cargaría, sin escribir nada.
+export async function previsualizarOrden(codigoOrdenFabricacion: number): Promise<OrdenPreviewDTO> {
+  return toOrdenPreviewDTO(await prepararOrden(codigoOrdenFabricacion));
+}

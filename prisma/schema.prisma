@@ -92,6 +92,8 @@ model Pedido {
   planos     PlanoPedido[]
   escenas    EscenaPedido[]
 
+  modulosTermoSinCorte ModuloTermoSinCorte[]
+
   planificacionItems PlanificacionItem[]
 
   @@map("pedido")
@@ -107,12 +109,44 @@ model Modulo {
   creado_en    DateTime      @default(now())
   eliminado_en DateTime?
 
+  // Termolaminado: piezas según el despiece y según la partida, y el valor resuelto al cargar la orden.
+  // NULL en las órdenes cargadas antes de esta función. termo_origen: COINCIDE | DESPIECE | PARTIDA | MANUAL.
+  termo_despiece     Int?
+  termo_partida      Int?
+  termo_cantidad     Int?
+  termo_origen       String?
+  termo_resuelto_por String?
+  termo_resuelto_en  DateTime?
+
   pedido        Pedido         @relation(fields: [pedido_id], references: [id])
   despieceTipos DespieceTipo[]
   planos        PlanoPedido[]
   partida       ModuloPartida?
 
   @@map("modulo")
+}
+
+// Módulo cuya partida nombra termolaminado pero TeoWin no manda a cortar ninguna pieza. NO es un módulo del seguimiento
+// de corte (no tiene piezas ni estado: no afecta PENDIENTE/FINALIZADO). Solo guarda lo resuelto al cargar la orden,
+// que suma al total de termolaminado del pedido. Vigente = eliminado_en IS NULL (borrado lógico en cascada con la orden).
+model ModuloTermoSinCorte {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pedido_id          String    @db.Uuid
+  idEscena           Int
+  descripcion        String
+  termo_despiece     Int       @default(0)
+  termo_partida      Int
+  termo_cantidad     Int
+  termo_origen       String // DESPIECE | PARTIDA | MANUAL
+  termo_resuelto_por String
+  termo_resuelto_en  DateTime
+  creado_en          DateTime  @default(now())
+  eliminado_en       DateTime?
+
+  pedido Pedido @relation(fields: [pedido_id], references: [id])
+
+  @@index([pedido_id])
+  @@map("modulo_termo_sin_corte")
 }
 
 // Partida de TeoWin del módulo (fila de tpresupuestoLineas de su raíz de despiece): el detalle del presupuesto.
@@ -140,20 +174,21 @@ model ModuloPartida {
 }
 
 model DespieceTipo {
-  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  modulo_id    String             @db.Uuid
-  familia      String
-  articulo     String
-  color        String
-  descripcion  String? // tArticuloDescripciones.descripcion para familia/articulo de la pieza (mismo join que Modulo.descripcion, §3.3) — nullable, el catálogo puede no tener descripción para algún par familia/articulo
-  medida1      Decimal
-  medida2      Decimal
-  medida3      Decimal? // diseño.md §3.4/§3.6 no traen medida3 para piezas (solo L/P) — nullable hasta que haya una fuente
-  idCatalogo   Int
-  unidades     Int
-  estado       DespieceTipoEstado @default(PENDIENTE)
-  creado_en    DateTime           @default(now())
-  eliminado_en DateTime?
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  modulo_id      String             @db.Uuid
+  familia        String
+  articulo       String
+  color          String
+  descripcion    String? // tArticuloDescripciones.descripcion para familia/articulo de la pieza (mismo join que Modulo.descripcion, §3.3) — nullable, el catálogo puede no tener descripción para algún par familia/articulo
+  medida1        Decimal
+  medida2        Decimal
+  medida3        Decimal? // diseño.md §3.4/§3.6 no traen medida3 para piezas (solo L/P) — nullable hasta que haya una fuente
+  idCatalogo     Int
+  unidades       Int
+  se_termolamina Boolean            @default(false) // el tablero hijo es MDF y no es pata curva (sync/termolaminado.ts)
+  estado         DespieceTipoEstado @default(PENDIENTE)
+  creado_en      DateTime           @default(now())
+  eliminado_en   DateTime?
 
   modulo        Modulo        @relation(fields: [modulo_id], references: [id])
   piezasFisicas PiezaFisica[]
@@ -500,6 +535,18 @@ model PlanillaOperario {
   @@map("planilla_operario")
 }
 
+// Tipo de un registro de planilla (Lijado, Encolado, PVC). ANTERIOR solo existe en los registros previos a esta función.
+enum TipoRegistro {
+  ANTERIOR
+  PEDIDO
+  REPROCESO
+  RECLAMO
+  MUESTRAS
+  CANTOS
+
+  @@map("tipo_registro")
+}
+
 // Tamaño de las mesas de una tanda de PVC (diseño.md §14.12).
 enum MesaTamano {
   CHICA
@@ -530,6 +577,8 @@ model PlanillaFila {
   mesa_grande     Int?
   mesa_tamano     MesaTamano?
   mesa_cantidad   Int?
+  /// Tipo del registro (fila de Lijado/Encolado; tanda de PVC). ANTERIOR = registros previos a los tipos.
+  tipo            TipoRegistro @default(ANTERIOR)
   /// Borrado lógico: un ítem quitado de la planilla se conserva (con sus fotos) para el historial.
   eliminado_en    DateTime?
 
@@ -539,6 +588,7 @@ model PlanillaFila {
 
   @@index([planilla_id])
   @@index([pedido_codigo])
+  @@index([tipo, pedido_codigo])
   @@map("planilla_fila")
 }
 
