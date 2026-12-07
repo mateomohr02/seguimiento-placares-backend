@@ -32,7 +32,8 @@ export async function agregarFoto(filaId: string, contenido: Buffer, usuario: st
     data: { fila_id: filaId, mime, tamano: contenido.length, contenido },
     select: { id: true, mime: true, tamano: true, creado_en: true },
   });
-  await prisma.planillaProduccion.update({ where: { id: fila.planilla_id }, data: { actualizado_en: new Date(), modificado_por: usuario } });
+  // No toca actualizado_en: es la versión de la planilla y la pestaña que sube la foto recibiría 409 al guardar.
+  await prisma.planillaProduccion.update({ where: { id: fila.planilla_id }, data: { modificado_por: usuario } });
   return { ...foto, creado_en: foto.creado_en.toISOString() };
 }
 

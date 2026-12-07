@@ -1,5 +1,6 @@
 import { teowinQuery } from "../../config/teowin";
 import { CATALOGOS_SINCRONIZADOS } from "./linea-producto";
+import { CATALOGO_MATERIALES, FAMILIAS_TABLERO_SQL, seTermolamina } from "./termolaminado";
 import type {
   TeowinDespieceRow,
   TeowinModuloInfo,
@@ -11,27 +12,6 @@ import type {
 // Catálogos de TeoWin que se sincronizan (3 = Cocinas, 4 = Placares). Son constantes numéricas
 // del código, no entrada de usuario: se interpolan en el SQL.
 const CATALOGOS_SQL = CATALOGOS_SINCRONIZADOS.join(", ");
-
-// Qué filas del despiece son piezas de CORTE (y no tarugos, herrajes, guías,
-// tiradores, etc.). BUG REAL (orden 263500002, pedido 26-02149, módulo 38:
-// 40 piezas en la app vs. 42 en el escandallo): faltaban los paneles
-// PZPP/PAN. Filtrar solo por idCatalogo = 4 no alcanza — el catálogo de
-// placares también trae TAR3D/HER3D/GC3D/TIR marcados siEscandallo — y la
-// lista fija PZA/PZC/PZD/PZP que documentaba diseño.md §3.2 es la del
-// catálogo 3 (Cocinas): en el catálogo 4 la familia de paneles se llama
-// PZPP, no PZP. La fuente de verdad es el propio listado de corte de
-// TeoWin: tFamiliasListadosFabricacion, listado A02, POR CATÁLOGO (catálogo 4:
-// PZPP, PZD, PZC, PZA; catálogo 3 = Cocinas: PZA, PZC, PZD, PZP). Se lee de
-// ahí, en vez de fijarla en el código, para que una familia nueva en ese
-// listado entre sola. El EXISTS compara contra el catálogo de la propia fila
-// (fl.idCatalogo = d.idCatalogo), así una familia de corte de cocinas no deja
-// pasar piezas de placares ni al revés.
-const FAMILIAS_DE_CORTE = `EXISTS (
-         SELECT 1 FROM tFamiliasListadosFabricacion fl
-         WHERE fl.codigoListado = 'A02'
-           AND fl.idCatalogo = d.idCatalogo
-           AND fl.empresa = d.empresa
-           AND fl.familia = d.familia)`;
 
 // diseño.md §3.1 — cabecera de la orden (descripción, número corto).
 export async function fetchOrdenCabecera(orden: number): Promise<TeowinOrdenCabecera | null> {
@@ -68,31 +48,51 @@ export async function fetchOrdenCabecera(orden: number): Promise<TeowinOrdenCabe
 // para un mismo familia/articulo/idCatalogo pueden existir ambas filas, el
 // join se hace con OUTER APPLY TOP 1 (prefiere 'ESP') para no duplicar filas
 // (mismo fan-out del bug descrito arriba). Igual en fetchModulosDePedido.
-// Filtro de "es una pieza de corte": d.idCatalogo IN (3, 4) (cocinas y placares;
-// separa las líneas de producto) MÁS pertenecer a las familias de corte de SU
-// catálogo (ver FAMILIAS_DE_CORTE arriba). Una orden mixta trae las piezas de
-// ambos catálogos en una sola pasada; la línea de cada módulo se resuelve con
-// linea-producto.ts.
-// Confirmado con el Maestro de Productos de TeoWin que las mismas familias
-// (ej. PZA) existen con artículos distintos en el catálogo 3 (Cocinas) y en
-// el catálogo 4 (Placares) — filtrar solo por familia podía traer piezas de
-// cocina mezcladas en un pedido que combinara ambos. El catálogo (idCatalogo)
-// es la columna que TeoWin usa para separar líneas de producto.
+// REGLA DEL TABLERO (reemplaza al listado A02 de tFamiliasListadosFabricacion): una fila del despiece es una
+// pieza de CORTE si es de catálogo 3 o 4 (cocinas y placares), siEscandallo = 1 y tiene un hijo directo
+// (h.codigoPadre = d.codigo) del catálogo 2 (materiales) cuya familia es un tablero (AGL, MDF, FBP, CHAP, COMPA;
+// FPVC es el film y VID el vidrio: no son tableros). Así entran las puertas, paneles y demás piezas que se cortan,
+// y quedan afuera tarugos, herrajes, guías, etc. (no tienen tablero hijo).
+// Las medidas (medida1/medida2) son las del TABLERO hijo: son las medidas de corte.
+// El hijo se toma con CROSS APPLY (TOP 1 ... ORDER BY): una fila de despiece da UNA fila de salida por etiqueta;
+// si un padre tuviera dos hijos tablero, un JOIN común duplicaría las filas y repetiría idUnico (el índice único
+// parcial de pieza_fisica lo rechaza con un 409 engañoso: ver el bug de arriba). Se prefiere el MDF y, a igualdad,
+// el de menor código, para que el resultado sea determinista.
+// También se trae familia/artículo del padre directo (para excluir las patas curvas del termolaminado).
 export async function fetchOrdenDespiece(orden: number): Promise<TeowinDespieceRow[]> {
-  return teowinQuery<TeowinDespieceRow>(
+  const rows = await teowinQuery<Omit<TeowinDespieceRow, "se_termolamina">>(
     `SELECT
         ofab.codigoOrdenFabricacion AS orden_fabricacion,
         d.presupuesto               AS pedido,
         d.idEscena                  AS modulo_id,
         d.codigo                    AS pieza_tipo_id,
         d.familia, d.articulo, d.color, d.idCatalogo,
-        d.medida1, d.medida2,
+        tab.medida1                 AS medida1,
+        tab.medida2                 AS medida2,
         d.unidades,
         u.id                        AS idunico,
-        ad.descripcion               AS pieza_descripcion
+        ad.descripcion               AS pieza_descripcion,
+        tab.familia                 AS tablero_familia,
+        par.familia                 AS padre_familia,
+        par.articulo                AS padre_articulo
      FROM tOrdenesFabricacion ofab
      JOIN tdespieceLineaPresupuesto d
          ON d.presupuesto = ofab.codigoPresupuesto
+     CROSS APPLY (
+         SELECT TOP 1 h.familia, h.medida1, h.medida2
+         FROM tdespieceLineaPresupuesto h
+         WHERE h.codigoPadre = d.codigo
+           AND h.presupuesto = d.presupuesto
+           AND h.idCatalogo = ${CATALOGO_MATERIALES}
+           AND h.familia IN (${FAMILIAS_TABLERO_SQL})
+         ORDER BY CASE WHEN h.familia = 'MDF' THEN 0 ELSE 1 END, h.codigo
+     ) tab
+     OUTER APPLY (
+         SELECT TOP 1 p.familia, p.articulo
+         FROM tdespieceLineaPresupuesto p
+         WHERE p.codigo = d.codigoPadre
+           AND p.presupuesto = d.presupuesto
+     ) par
      LEFT JOIN tdespieceLineaPresupuestoUnico u
          ON u.idDespiece = d.codigo
      OUTER APPLY (
@@ -106,10 +106,10 @@ export async function fetchOrdenDespiece(orden: number): Promise<TeowinDespieceR
      ) ad
      WHERE ofab.codigoOrdenFabricacion = @orden
        AND d.siEscandallo = 1
-       AND d.idCatalogo IN (${CATALOGOS_SQL})
-       AND ${FAMILIAS_DE_CORTE}`,
+       AND d.idCatalogo IN (${CATALOGOS_SQL})`,
     { orden },
   );
+  return rows.map((r) => ({ ...r, se_termolamina: seTermolamina(r) }));
 }
 
 // diseño.md §8.2 "Nombre del cliente" / "referencia es de Pedido" — join

@@ -12,6 +12,10 @@ import {
   type FilaInput,
   type PlanillaBody,
 } from "../schemas/planilla.schema";
+import { aplicarTipos, codigosAConsultar, limpiarFilas, resolverTipos, validarGuardada, versionVigente, type FilaConTipo } from "../validar-planilla";
+import { estadoPedido, porHora } from "../indicadores-calculo";
+import { calcularExcesos, mensajeExceso, sumarPorCodigo, TIPOS_REGISTRO, type TipoRegistro } from "../tipo-registro";
+import { bloquearPedidos, cargadoPorPedido, infoPedidos } from "./tope-termolaminado.service";
 import { esMiembro, exigirAcceso, exigirVisible, puedeConfigurar, tiposVisibles, whereVisible } from "./acceso-planillas";
 
 // Planillas de producción de Termolaminado (diseño.md §14 y §17): una por estación de trabajo, tipo y día.
@@ -32,6 +36,7 @@ const filaSelect = {
   colores: true,
   mesa_tamano: true,
   mesa_cantidad: true,
+  tipo: true,
   // Solo PVC (tandas): los pedidos con las piezas de cada uno. En Lijado y Encolado queda vacío.
   pedidos: { select: pedidoTandaSelect, orderBy: { orden: "asc" } },
   fotos: {
@@ -231,52 +236,7 @@ export async function getVersion(u: UsuarioAutenticado, id: string) {
   };
 }
 
-// PVC: una fila es una tanda (mesas + pedidos). Lijado y Encolado: un pedido.
-const filaVacia = (estacion: Estacion, f: FilaInput) =>
-  !f.hora_inicio && !f.hora_fin && !f.observaciones &&
-  (estacion === "PVC"
-    ? !f.colocacion_pvc && !f.perfilado && !f.colores && !f.mesa_tamano && f.mesa_cantidad === null && f.pedidos.length === 0
-    : !f.pedido_codigo && f.cantidad_piezas === null && !f.colocacion_pvc && !f.perfilado && !f.colores);
-
-/** Descarta en silencio los pedidos de tanda totalmente vacíos (sin código y sin piezas); en Lijado/Encolado no hay pedidos. */
-function limpiarFilas(estacion: Estacion, filas: FilaInput[]): FilaInput[] {
-  return filas.map((f) => ({
-    ...f,
-    pedidos: estacion === "PVC" ? f.pedidos.filter((p) => p.pedido_codigo || (p.cantidad_piezas ?? 0) > 0) : [],
-  }));
-}
-
 const aMinutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
-
-// Reglas al cerrar la planilla (BORRADOR acepta filas incompletas).
-function validarGuardada(estacion: Estacion, filas: FilaInput[]) {
-  const pvc = estacion === "PVC";
-  if (filas.length === 0) throw new AppError(pvc ? "La planilla no tiene tandas: cargá al menos una." : "La planilla no tiene filas: cargá al menos un pedido.", 400);
-  filas.forEach((f, i) => {
-    const n = `Fila ${i + 1}: `;
-    if (filaVacia(estacion, f)) throw new AppError(`${n}está vacía; completala o quitala.`, 400);
-    if (!pvc && !f.pedido_codigo) throw new AppError(`${n}falta el N° de pedido.`, 400);
-    if (!f.hora_inicio) throw new AppError(`${n}falta la hora de inicio.`, 400);
-    if (!pvc) {
-      if (f.cantidad_piezas === null) throw new AppError(`${n}falta la cantidad de piezas.`, 400);
-      return;
-    }
-    if (!f.mesa_tamano) throw new AppError(`${n}falta el tamaño de las mesas (chica o grande).`, 400);
-    if (f.mesa_cantidad === null || f.mesa_cantidad < 1) throw new AppError(`${n}la cantidad de mesas tiene que ser al menos 1.`, 400);
-    if (f.pedidos.length === 0) throw new AppError(`${n}cargá al menos un pedido con sus piezas.`, 400);
-    const vistos = new Set<string>();
-    f.pedidos.forEach((p, j) => {
-      if (!p.pedido_codigo) throw new AppError(`${n}al pedido ${j + 1} le falta el N° de pedido.`, 400);
-      if (p.cantidad_piezas === null || p.cantidad_piezas < 1) {
-        throw new AppError(`${n}el pedido ${p.pedido_codigo} tiene que llevar al menos 1 pieza.`, 400);
-      }
-      if (vistos.has(p.pedido_codigo)) {
-        throw new AppError(`${n}el pedido ${p.pedido_codigo} está repetido en la tanda; cargalo una sola vez con el total de piezas.`, 400);
-      }
-      vistos.add(p.pedido_codigo);
-    });
-  });
-}
 
 function validarHoras(filas: FilaInput[]) {
   filas.forEach((f, i) => {
@@ -288,10 +248,11 @@ function validarHoras(filas: FilaInput[]) {
 
 // Deja en cada fila solo los campos de su estación. En PVC la fila es una tanda: pedido_codigo '' y cantidad_piezas = suma
 // de las piezas de sus pedidos (mesa_chica / mesa_grande quedaron sin uso).
-function normalizarFila(estacion: Estacion, f: FilaInput) {
+function normalizarFila(estacion: Estacion, f: FilaConTipo) {
   const pvc = estacion === "PVC";
-  const piezasPvc = f.pedidos.length === 0 ? null : f.pedidos.reduce((s, p) => s + (p.cantidad_piezas ?? 0), 0);
+  const piezasPvc = f.pedidos.length === 0 || f.tipo === "CANTOS" ? null : f.pedidos.reduce((s, p) => s + (p.cantidad_piezas ?? 0), 0);
   return {
+    tipo: f.tipo,
     hora_inicio: f.hora_inicio,
     hora_fin: f.hora_fin,
     pedido_codigo: pvc ? "" : f.pedido_codigo,
@@ -380,12 +341,14 @@ export async function guardarPlanilla(u: UsuarioAutenticado, estacionTrabajoId: 
   const ub: Ubicacion = { estacion_trabajo_id: et.id, estacion };
   exigirAcceso(u, ub);
   exigirTipo(et, estacion);
-  const filas = limpiarFilas(estacion, body.filas);
-  validarHoras(filas);
-  if (body.estado === "GUARDADA") validarGuardada(estacion, filas);
+  const filasIn = limpiarFilas(estacion, body.filas);
+  validarHoras(filasIn);
+  const estricto = body.estado === "GUARDADA";
 
   const usuario = u.nombre_completo;
-  const pedidos = await pedidosPorCodigo(estacion === "PVC" ? filas.flatMap((f) => f.pedidos.map((p) => p.pedido_codigo)) : filas.map((f) => f.pedido_codigo));
+  const pedidos = await pedidosPorCodigo(estacion === "PVC" ? filasIn.flatMap((f) => f.pedidos.map((p) => p.pedido_codigo)) : filasIn.map((f) => f.pedido_codigo));
+  // Pedidos vigentes y total de termolaminado de los códigos de filas PEDIDO/REPROCESO (o sin tipo todavía resuelto).
+  const info = await infoPedidos(codigosAConsultar(estacion, filasIn));
 
   let creando = false;
   const id = await prisma
@@ -400,10 +363,35 @@ export async function guardarPlanilla(u: UsuarioAutenticado, estacionTrabajoId: 
         include: { filas: { where: { eliminado_en: null }, select: filaSelect, orderBy: { orden: "asc" } }, operarios_planilla: { orderBy: { orden: "asc" } } },
       });
 
+      // Una pestaña con la planilla vieja no puede pisar lo que otra cargó: se rechaza antes de escribir nada.
+      if (!versionVigente(existente?.actualizado_en ?? null, body.version)) {
+        throw new AppError("Esta planilla cambió en otra pestaña o equipo. Recargá para ver lo último.", 409, { motivo: "PLANILLA_DESACTUALIZADA" });
+      }
+
       if (existente?.estado === "GUARDADA" && body.estado === "BORRADOR") {
         throw new AppError("La planilla ya está guardada: guardá los cambios para corregirla.", 409);
       }
       if (!existente && !et.activa) throw new AppError(`La estación de trabajo ${et.nombre} está inactiva: no se pueden crear planillas nuevas.`, 409);
+
+      // Tipo de cada registro y sus reglas (diseño.md §14.14). Las filas ANTERIOR ya guardadas no se validan contra el tope.
+      const persistidos = new Map<string, TipoRegistro>((existente?.filas ?? []).map((x) => [x.id, x.tipo]));
+      const tipos = resolverTipos(filasIn, persistidos);
+      if (estricto) validarGuardada(estacion, filasIn, tipos);
+      const filas = aplicarTipos(estacion, filasIn, tipos, info, estricto);
+
+      // Tope por pedido (solo registros PEDIDO): lo cargado en otras planillas del mismo tipo + lo de este body.
+      const intentos = sumarPorCodigo(
+        filas.flatMap((f) =>
+          f.tipo !== "PEDIDO" ? [] : estacion === "PVC" ? f.pedidos.map((p) => ({ codigo: p.pedido_codigo, cantidad: p.cantidad_piezas ?? 0 })) : [{ codigo: f.pedido_codigo, cantidad: f.cantidad_piezas ?? 0 }],
+        ),
+      );
+      const aTopar = [...intentos.keys()].filter((c) => (info.get(c)?.total ?? 0) > 0);
+      if (aTopar.length > 0) {
+        await bloquearPedidos(tx, aTopar);
+        const cargados = await cargadoPorPedido(tx, estacion, aTopar, existente?.id);
+        const excesos = calcularExcesos(intentos, new Map(aTopar.map((c) => [c, info.get(c)?.total ?? null])), cargados);
+        if (excesos.length > 0) throw new AppError(excesos.map(mensajeExceso).join("; "), 409, excesos);
+      }
 
       const operarios = await resolverOperarios(tx, u, ub, existente?.estado ?? null, existente?.operarios_planilla ?? [], body.operarios);
       if (body.estado === "GUARDADA" && operarios.length === 0) throw new AppError("Para cerrar la planilla tiene que figurar al menos un operario.", 400);
@@ -546,6 +534,7 @@ export async function listarRegistros(u: UsuarioAutenticado, f: FiltrosRegistros
     select: {
       id: true,
       orden: true,
+      tipo: true,
       hora_inicio: true,
       hora_fin: true,
       pedido_codigo: true,
@@ -604,9 +593,11 @@ interface FilaTraza {
   estado: "BORRADOR" | "GUARDADA";
   observaciones: string | null;
   planilla_id: string;
+  tipo: TipoRegistro;
 }
 
 const filaTrazaSelect = {
+  tipo: true,
   hora_inicio: true,
   hora_fin: true,
   observaciones: true,
@@ -633,6 +624,7 @@ function aTraza(f: FilaTrazaDB, pedido_codigo: string, cantidad_piezas: number |
     estado: f.planilla.estado,
     observaciones: f.observaciones,
     planilla_id: f.planilla.id,
+    tipo: f.tipo,
   };
 }
 
@@ -665,32 +657,41 @@ async function filasPorCodigos(codigos: string[], visible: Prisma.PlanillaProduc
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora_inicio ?? "99:99").localeCompare(b.hora_inicio ?? "99:99"));
 }
 
-function resumenPedido(codigo: string, filas: FilaTraza[], estaciones: readonly Estacion[] = ESTACIONES) {
-  const porEstacion = Object.fromEntries(
-    estaciones.map((e) => {
-      const fs = filas.filter((f) => f.estacion === e);
-      return [
-        e,
-        {
-          registros: fs.length,
-          piezas: fs.reduce((s, f) => s + (f.cantidad_piezas ?? 0), 0),
-          // En PVC cada registro trae el minuto completo de su tanda (decisión de negocio: no se prorratea).
-          minutos: fs.reduce((s, f) => s + minutos(f.hora_inicio, f.hora_fin), 0),
-          primera: fs[0]?.fecha ?? null,
-          ultima: fs.at(-1)?.fecha ?? null,
-        },
-      ];
-    }),
-  ) as Partial<Record<Estacion, { registros: number; piezas: number; minutos: number; primera: string | null; ultima: string | null }>>;
-  const pasadas = estaciones.filter((e) => porEstacion[e]!.registros > 0);
-  const piezas = pasadas.map((e) => porEstacion[e]!.piezas);
+/** Total de termolaminado y lo cargado por estación (una consulta por estación, para todos los códigos). */
+async function datosTope(codigos: string[], estaciones: readonly Estacion[]) {
+  const [info, cargados] = await Promise.all([infoPedidos(codigos), Promise.all(estaciones.map((e) => cargadoPorPedido(prisma, e, codigos)))]);
+  return { info, cargados: new Map(estaciones.map((e, i) => [e, cargados[i]])) };
+}
+
+type DatosTope = Awaited<ReturnType<typeof datosTope>>;
+
+function resumenPedido(codigo: string, filas: FilaTraza[], tope: DatosTope, estaciones: readonly Estacion[] = ESTACIONES) {
+  const k = codigo.toUpperCase();
+  // Igual que el tope: total 0 = sin piezas a termolaminar, no «completo».
+  const bruto = tope.info.get(k)?.total ?? null;
+  const total = bruto !== null && bruto > 0 ? bruto : null;
+  const base = estaciones.map((e) => {
+    const fs = filas.filter((f) => f.estacion === e);
+    return {
+      e,
+      registros: fs.length,
+      piezas: fs.reduce((s, f) => s + (f.cantidad_piezas ?? 0), 0),
+      // En PVC cada registro trae el minuto completo de su tanda (decisión de negocio: no se prorratea).
+      minutos: fs.reduce((s, f) => s + minutos(f.hora_inicio, f.hora_fin), 0),
+      primera: fs[0]?.fecha ?? null,
+      ultima: fs.at(-1)?.fecha ?? null,
+      cargado: tope.cargados.get(e)?.get(k) ?? 0,
+    };
+  });
+  const { faltan, completo, siguiente } = estadoPedido(total, base.map((x) => ({ estacion: x.e, registros: x.registros, cargado: x.cargado })));
   return {
     pedido: codigo,
-    estaciones: porEstacion,
-    completo: pasadas.length === estaciones.length,
-    // La estación siguiente a la última por la que pasó, si falta.
-    siguiente: pasadas.length === estaciones.length ? null : (estaciones.find((e) => porEstacion[e]!.registros === 0) ?? null),
-    diferencia: pasadas.length > 1 && new Set(piezas).size > 1,
+    total,
+    estaciones: Object.fromEntries(base.map(({ e, ...x }) => [e, { ...x, faltan: faltan.get(e) ?? null }])) as Partial<
+      Record<Estacion, { registros: number; piezas: number; minutos: number; primera: string | null; ultima: string | null; cargado: number; faltan: number | null }>
+    >,
+    completo,
+    siguiente,
   };
 }
 
@@ -698,12 +699,12 @@ export async function trazabilidadDePedido(u: UsuarioAutenticado, codigo: string
   const estaciones = tiposVisibles(u);
   const c = codigo.trim().toUpperCase();
   if (!c) throw new AppError("Indicá el N° de pedido.", 400);
-  const filas = await filasPorCodigos([c], whereVisible(u));
+  const [filas, tope] = await Promise.all([filasPorCodigos([c], whereVisible(u)), datosTope([c], estaciones)]);
   const pedido = await prisma.pedido.findFirst({
     where: { codigo_pedido: { equals: c, mode: "insensitive" }, estado: { not: "ELIMINADO" } },
     select: { id: true, referencia: true },
   });
-  return { ...resumenPedido(c, filas, estaciones), pedido_id: pedido?.id ?? null, referencia: pedido?.referencia ?? null, registros: filas };
+  return { ...resumenPedido(c, filas, tope, estaciones), pedido_id: pedido?.id ?? null, referencia: pedido?.referencia ?? null, registros: filas };
 }
 
 export async function indicadores(desdeRaw?: string, hastaRaw?: string) {
@@ -711,6 +712,7 @@ export async function indicadores(desdeRaw?: string, hastaRaw?: string) {
   const enRango = await prisma.planillaFila.findMany({
     where: { eliminado_en: null, planilla: { area: AREA_TERMOLAMINADO, fecha: { gte: desde, lte: hasta } } },
     select: {
+      tipo: true,
       pedido_codigo: true,
       hora_inicio: true,
       hora_fin: true,
@@ -727,25 +729,36 @@ export async function indicadores(desdeRaw?: string, hastaRaw?: string) {
   const codigosDe = (f: (typeof enRango)[number]) => (f.planilla.estacion === "PVC" ? f.pedidos.map((p) => p.pedido_codigo) : [f.pedido_codigo]).filter(Boolean);
   const mesasDe = (fs: typeof enRango, tamano: "CHICA" | "GRANDE") => fs.filter((f) => f.mesa_tamano === tamano).reduce((s, f) => s + (f.mesa_cantidad ?? 0), 0);
 
+  // Los pedidos de una estación: solo los registros PEDIDO, REPROCESO o ANTERIOR (reclamos, muestras y cantos no son pedidos).
+  const esDePedido = (f: (typeof enRango)[number]) => f.tipo === "PEDIDO" || f.tipo === "REPROCESO" || f.tipo === "ANTERIOR";
   const porEstacion = ESTACIONES.map((e) => {
     const fs = enRango.filter((f) => f.planilla.estacion === e);
-    // El tiempo se suma una vez por fila (en PVC, una vez por tanda aunque tenga varios pedidos).
-    const min = fs.reduce((s, f) => s + minutos(f.hora_inicio, f.hora_fin), 0);
+    // Piezas y mesas por hora: solo con los registros que tienen hora de inicio y de fin. El tiempo se suma una vez por fila (en PVC, una vez por tanda).
+    const conHora = fs.filter((f) => f.hora_inicio && f.hora_fin);
+    const min = conHora.reduce((s, f) => s + minutos(f.hora_inicio, f.hora_fin), 0);
     const piezas = fs.reduce((s, f) => s + piezasDe(f), 0);
     const pvc = e === "PVC";
     const chicas = pvc ? mesasDe(fs, "CHICA") : null;
     const grandes = pvc ? mesasDe(fs, "GRANDE") : null;
+    const porTipo = Object.fromEntries(
+      TIPOS_REGISTRO.map((t) => {
+        const ft = fs.filter((f) => f.tipo === t);
+        return [t, { registros: ft.length, piezas: ft.reduce((s, f) => s + piezasDe(f), 0) }];
+      }),
+    ) as Record<TipoRegistro, { registros: number; piezas: number }>;
     return {
       estacion: e,
       dias: new Set(fs.map((f) => fechaISO(f.planilla.fecha))).size,
       registros: fs.length,
-      pedidos: new Set(fs.flatMap(codigosDe)).size,
+      pedidos: new Set(fs.filter(esDePedido).flatMap(codigosDe)).size,
       piezas,
       minutos: min,
-      piezasPorHora: min > 0 ? Math.round((piezas / (min / 60)) * 10) / 10 : null,
+      piezasPorHora: porHora(conHora.reduce((s, f) => s + piezasDe(f), 0), min),
       mesas_chicas: chicas,
       mesas_grandes: grandes,
-      mesas_por_hora: pvc ? (min > 0 ? Math.round((((chicas ?? 0) + (grandes ?? 0)) / (min / 60)) * 10) / 10 : null) : null,
+      mesas_por_hora: pvc ? porHora(mesasDe(conHora, "CHICA") + mesasDe(conHora, "GRANDE"), min) : null,
+      porTipo,
+      registros_sin_hora: fs.length - conHora.length,
     };
   });
 
@@ -766,12 +779,12 @@ export async function indicadores(desdeRaw?: string, hastaRaw?: string) {
   const porDia = [...dias.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([fecha, piezas]) => ({ fecha, piezas }));
   const mesasPorDia = [...mesas.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([fecha, m]) => ({ fecha, ...m }));
 
-  // Trazabilidad de los pedidos que aparecen en el rango, con todo su historial.
-  const codigos = [...new Set(enRango.flatMap(codigosDe))];
-  const todas = await filasPorCodigos(codigos);
+  // Estado de los pedidos (PEDIDO o REPROCESO) que aparecen en el rango, con todo su historial.
+  const codigos = [...new Set(enRango.filter((f) => f.tipo === "PEDIDO" || f.tipo === "REPROCESO").flatMap(codigosDe))];
+  const [todas, tope] = await Promise.all([filasPorCodigos(codigos), datosTope(codigos, ESTACIONES)]);
   const porPedido = new Map<string, FilaTraza[]>();
   for (const f of todas) porPedido.set(f.pedido_codigo, [...(porPedido.get(f.pedido_codigo) ?? []), f]);
-  const pedidos = codigos.map((c) => resumenPedido(c, porPedido.get(c) ?? []));
+  const pedidos = codigos.map((c) => resumenPedido(c, porPedido.get(c) ?? [], tope));
 
   return {
     desde: fechaISO(desde),
@@ -782,8 +795,8 @@ export async function indicadores(desdeRaw?: string, hastaRaw?: string) {
     pedidos: {
       total: pedidos.length,
       completos: pedidos.filter((p) => p.completo).length,
-      enProceso: pedidos.filter((p) => !p.completo).length,
-      conDiferencia: pedidos.filter((p) => p.diferencia).length,
+      enProceso: pedidos.filter((p) => !p.completo && p.total !== null).length,
+      sinTotal: pedidos.filter((p) => p.total === null).length,
       detalle: pedidos.sort((a, b) => Number(a.completo) - Number(b.completo) || a.pedido.localeCompare(b.pedido)),
     },
   };

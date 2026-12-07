@@ -13,11 +13,19 @@ export interface TeowinDespieceRow {
   articulo: string;
   color: string;
   idCatalogo: number;
+  /** Medidas de CORTE: las del tablero hijo directo de la pieza (regla del tablero). */
   medida1: number;
   medida2: number;
   unidades: number;
   idunico: number | null;
   pieza_descripcion: string | null;
+  /** Familia del tablero hijo (AGL, MDF, FBP, CHAP, COMPA). */
+  tablero_familia: string;
+  /** Familia/artículo del padre directo de la pieza (para detectar patas curvas). */
+  padre_familia: string | null;
+  padre_articulo: string | null;
+  /** Calculado en TS (termolaminado.ts): el tablero es MDF y no es una pata curva. */
+  se_termolamina: boolean;
 }
 
 export interface TeowinPedidoInfo {

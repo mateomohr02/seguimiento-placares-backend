@@ -16,6 +16,8 @@ import { planificacionRouter } from "./modules/planificacion/planificacion.route
 import { hojasCorteRouter, hojasDeOrdenRouter } from "./modules/hojas-corte/hojas-corte.router";
 import { usuariosRouter } from "./modules/usuarios/usuarios.router";
 import { estacionesTrabajoRouter } from "./modules/estaciones-trabajo/estaciones-trabajo.router";
+import { mcpRouter } from "./modules/mcp/mcp.router";
+import { tokensApiRouter } from "./modules/tokens-api/tokens-api.router";
 
 export const app = express();
 
@@ -30,6 +32,10 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRouter);
+
+// MCP (diseño.md §22): tiene su propia autenticación, con token de API (no el de sesión de PIN), y por eso va ANTES
+// del `autenticar` de sesión. El token de API no sirve en ninguna otra ruta.
+app.use("/api/mcp", mcpRouter);
 
 // Desde acá, todo requiere sesión (token de PIN). Cada ruta declara además su
 // permiso con requierePermiso (diseño.md §12).
@@ -52,5 +58,6 @@ app.use("/api/modulos", modulosRouter);
 app.use("/api/piezas", piezasRouter);
 app.use("/api/usuarios", usuariosRouter);
 app.use("/api/estaciones-trabajo", estacionesTrabajoRouter);
+app.use("/api/tokens-api", tokensApiRouter);
 
 app.use(errorController);

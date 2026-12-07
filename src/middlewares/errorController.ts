@@ -10,7 +10,7 @@ export function errorController(
   _next: NextFunction,
 ): void {
   if (err instanceof AppError) {
-    res.status(err.statusCode).json({ status: err.status, message: err.message, data: null });
+    res.status(err.statusCode).json({ status: err.status, message: err.message, data: err.data ?? null });
     return;
   }
 
