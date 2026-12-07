@@ -57,7 +57,8 @@ export interface OrdenPreparada {
 // Todo lo que hace falta para cargar una orden, leído de TeoWin (solo lectura) y calculado, SIN escribir nada.
 // Lo usan la previsualización y la carga: validan lo mismo (orden inexistente, ya cargada, sin piezas de corte)
 // y el servidor recalcula siempre, así que la carga no depende de lo que el cliente vio en la previsualización.
-export async function prepararOrden(codigoOrdenFabricacion: number): Promise<OrdenPreparada> {
+// `aceptarCargada`: para completar el termolaminado de una orden ya cargada (scripts/termolaminado-completar.ts).
+export async function prepararOrden(codigoOrdenFabricacion: number, { aceptarCargada = false } = {}): Promise<OrdenPreparada> {
   const cabecera = await fetchOrdenCabecera(codigoOrdenFabricacion);
   if (!cabecera) {
     throw new AppError(`No se encontró la orden ${codigoOrdenFabricacion} en TeoWin.`, 404);
@@ -67,7 +68,7 @@ export async function prepararOrden(codigoOrdenFabricacion: number): Promise<Ord
     where: { codigoOrdenFabricacion: cabecera.numeroOrden, estado: { not: "ELIMINADO" } },
     select: { id: true },
   });
-  if (yaCargada) {
+  if (yaCargada && !aceptarCargada) {
     throw new AppError(`La orden ${codigoOrdenFabricacion} ya está cargada. Para volver a cargarla, eliminala primero.`, 409);
   }
 

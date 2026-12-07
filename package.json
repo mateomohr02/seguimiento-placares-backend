@@ -17,6 +17,7 @@
     "escenas3d:probar": "tsx scripts/escenas-3d-probar.ts",
     "partidas:completar": "tsx scripts/partidas-completar.ts",
     "termolaminado:sembrar": "tsx scripts/termolaminado-sembrar.ts",
+    "termolaminado:completar": "tsx scripts/termolaminado-completar.ts",
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
