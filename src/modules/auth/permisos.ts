@@ -13,6 +13,10 @@ export const PERMISOS = {
   PLANILLAS_VER: "planillas.ver",
   PLANILLAS_INDICADORES: "planillas.indicadores",
   PLANILLAS_CONFIGURAR: "planillas.configurar",
+  /** Completar el parte diario de Fin de línea de Calidad (diseño.md §23). */
+  CALIDAD_CONTROLAR: "calidad.controlar",
+  /** Ver los indicadores de Calidad. */
+  CALIDAD_INDICADORES: "calidad.indicadores",
   /** Ver los importes de la partida de un módulo (variantes, precio, total): solo gestión. */
   MODULOS_PRECIOS: "modulos.precios",
   /** Usar el MCP con un token de API (consultas). */

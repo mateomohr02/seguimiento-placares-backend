@@ -3,12 +3,14 @@ import { sendResponse } from "../../../utils/ApiResponse";
 import { parseIdParam } from "../../../utils/parseIdParam";
 import { getModulo } from "../services/get-modulo.service";
 import { puedeVerPrecios } from "../puede-ver-precios";
+import { calidadDeModulos } from "../../calidad/modulos-calidad";
 import { toModuloResponseDTO } from "../mappers/to-modulo-response.dto";
 
 export const getModuloController = catchAsync(async (req, res) => {
   const modulo = await getModulo(parseIdParam(req.params.id));
+  const calidad = (await calidadDeModulos(modulo.pedido.codigo_pedido, [modulo.idEscena])).get(modulo.idEscena) ?? null;
   return sendResponse(res, 200, {
-    ...toModuloResponseDTO(modulo, puedeVerPrecios(req.usuario)),
+    ...toModuloResponseDTO(modulo, puedeVerPrecios(req.usuario), calidad),
     pedido: {
       id: modulo.pedido.id,
       codigo_pedido: modulo.pedido.codigo_pedido,

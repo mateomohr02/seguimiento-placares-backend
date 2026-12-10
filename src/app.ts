@@ -16,6 +16,7 @@ import { planificacionRouter } from "./modules/planificacion/planificacion.route
 import { hojasCorteRouter, hojasDeOrdenRouter } from "./modules/hojas-corte/hojas-corte.router";
 import { usuariosRouter } from "./modules/usuarios/usuarios.router";
 import { estacionesTrabajoRouter } from "./modules/estaciones-trabajo/estaciones-trabajo.router";
+import { calidadRouter } from "./modules/calidad/calidad.router";
 import { mcpRouter } from "./modules/mcp/mcp.router";
 import { tokensApiRouter } from "./modules/tokens-api/tokens-api.router";
 
@@ -59,5 +60,6 @@ app.use("/api/piezas", piezasRouter);
 app.use("/api/usuarios", usuariosRouter);
 app.use("/api/estaciones-trabajo", estacionesTrabajoRouter);
 app.use("/api/tokens-api", tokensApiRouter);
+app.use("/api/calidad", calidadRouter);
 
 app.use(errorController);
