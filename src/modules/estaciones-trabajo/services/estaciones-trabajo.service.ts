@@ -23,6 +23,8 @@ const estacionSelect = {
   activa: true,
   estado_id: true,
   plantilla_planificacion: true,
+  calidad: true,
+  reclamos: true,
   planillas: { select: { planilla: true } },
   usuarios: { select: { usuario: { select: { id: true, nombre: true, apellido: true, activo: true, rol: { select: { nombre: true } } } } } },
 } satisfies Prisma.EstacionTrabajoSelect;
@@ -38,6 +40,8 @@ function estacionDTO(e: EstacionDB, actor: Actor) {
     planillas: ORDEN_PLANILLAS.filter((p) => planillas.includes(p)),
     estado_id: e.estado_id,
     plantilla_planificacion: e.plantilla_planificacion,
+    calidad: e.calidad,
+    reclamos: e.reclamos,
     usuarios: e.usuarios
       .map(({ usuario: u }) => ({ id: u.id, nombre: u.nombre, apellido: u.apellido, rol: u.rol.nombre, activo: u.activo }))
       .filter((u) => esAdmin(actor) || u.rol !== "admin")
@@ -80,6 +84,8 @@ export async function crearEstacion(input: EstacionCrearInput, actor: Actor) {
         nombre: input.nombre,
         estado_id: input.estado_id,
         plantilla_planificacion: input.plantilla_planificacion,
+        calidad: input.calidad,
+        reclamos: input.reclamos,
         planillas: { create: [...new Set(input.planillas)].map((planilla) => ({ planilla })) },
       },
       select: { id: true },
@@ -115,7 +121,7 @@ export async function actualizarEstacion(id: string, input: EstacionEditarInput,
 
   try {
     await prisma.$transaction([
-      prisma.estacionTrabajo.update({ where: { id }, data: { nombre: input.nombre, estado_id: input.estado_id, plantilla_planificacion: input.plantilla_planificacion, activa: input.activa } }),
+      prisma.estacionTrabajo.update({ where: { id }, data: { nombre: input.nombre, estado_id: input.estado_id, plantilla_planificacion: input.plantilla_planificacion, calidad: input.calidad, reclamos: input.reclamos, activa: input.activa } }),
       ...(planillas === undefined
         ? []
         : [
