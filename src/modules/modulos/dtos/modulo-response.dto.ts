@@ -17,6 +17,13 @@ export interface PartidaResponseDTO {
   total?: number | null;
 }
 
+/** Módulo controlado por Calidad: se muestra como su estado, el de la estación que lo controló (diseño.md §23.12).
+ *  La hora y quién quedan solo en el registro (parte del día) y los indicadores. */
+export interface CalidadModuloDTO {
+  estado: string;
+  color: string | null;
+}
+
 export interface ModuloResponseDTO {
   id: string;
   idEscena: number;
@@ -37,4 +44,6 @@ export interface ModuloResponseDTO {
   termo_resuelto_en: string | null;
   /** null si el módulo no tiene partida cargada. */
   partida: PartidaResponseDTO | null;
+  /** Control de calidad vigente (null = sin controlar). Solo está en las respuestas de la API de módulos, no en las del MCP. */
+  calidad?: CalidadModuloDTO | null;
 }

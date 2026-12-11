@@ -589,6 +589,15 @@ Detalle en `diseño.md` §22.
 
 ---
 
+### 17. Calidad: parte diario de Fin de línea (rama `feature/calidad-fin-de-linea`)
+
+- Una estación marcada «Fin de línea (Calidad)» (`estacion_trabajo.calidad`) completa un parte por día (`calidad_parte`). Sus miembros escanean la etiqueta de despacho del módulo (QR `NEO1` con campos separados por TAB o `|`) o la de una pieza (7 dígitos): el módulo queda **controlado** con fecha, hora y quién (`calidad_control`). **No cambia el estado de corte** de piezas, módulos ni pedidos.
+- Un solo control vigente por `pedido_codigo` + `id_escena` (índice único parcial); repetir el escaneo responde `YA_CONTROLADO`. La marca se cancela con motivo (queda registrada).
+- Clasificación guardada en el control: catálogo, modelo y terminación (sale de la línea `MODELO` de la partida: `VIDRIO` → Vidrio, `TERMOLAMINADO` → PVC, si no Melamina; placares: modelo del capítulo) y tipo (capítulo). Todo módulo de la app cuenta como módulo, aunque su capítulo sea `ACCESORIOS` (solo entra lo que tiene tablero, o sea lo que se fabrica acá; `diseño.md` §23.19); «accesorio» es solo una marca manual en pedidos fuera de la app. Solo tiene etiqueta lo que está en la modulación: un ID que no es módulo de un pedido cargado → `404 MODULO_NO_EN_PEDIDO`. Código manual: `<pedido> <id>` o `<pedido>/<id>`. Pedido que no está en la app → se registra con los datos del QR y `en_app = false`. Reglas completas: `diseño.md` §23.4 (`src/modules/calidad/clasificar-modulo.ts`, con test).
+- Pedido terminado: la app lo propone cuando solo faltan accesorios; el operario confirma (`calidad_pedido_terminado`). Reclamos a mano con `HT-<dígitos>` (`calidad_reclamo`).
+- Planillas por estación, como Termolaminado: «Fin de línea» (`estacion_trabajo.calidad`) y «Reclamos» (`estacion_trabajo.reclamos`). **Solo cargan los operarios de una estación activa con esa planilla, y admin en todas** (sin excepción para `planillas.configurar`); quien tiene `calidad.indicadores` o `planillas.configurar` ve todas en lectura (`puede_cargar` / `puede_cargar_reclamos` en el parte). Permisos `calidad.controlar` (admin, técnica, fábrica) y `calidad.indicadores` (admin, técnica, gerencia). Migraciones `20261209120000_calidad_fin_de_linea` y `20261209150000_calidad_reclamos` (con `down.sql`).
+- El avance del pedido trae `modulos_lista` (toda la modulación con su control) y `accesorios_grupos` (misma descripción y L/H/P → un grupo con `controlados` de `total`). Reglas: `diseño.md` §23.11.
+
 ## Documentación de la API
 
 Todas las respuestas tienen esta forma:
@@ -809,6 +818,28 @@ Se autentica con `Authorization: Bearer nst_...` (token de API), **no** con la s
 Herramientas (nombre: permisos, además de `mcp.usar`): `buscar_ordenes`, `detalle_orden`, `detalle_pedido`, `detalle_modulo`, `buscar_pedidos` (el color o acabado se busca en la partida del módulo) e `identificar_aluminio` (modulación vidriada y Bajo Aluminio con el criterio del programa IdentificadorMA, ver `diseño.md` §22.5) (`produccion.ver`); `faltantes_documentacion` y `consumo_placas` (`produccion.ver` y `documentacion.ver`); `avance_termolaminado` y `registros_planilla` (`planillas.ver`); `indicadores_planillas` (`planillas.indicadores`); `planificacion` (`documentacion.ver`); y las de carga, solo con `mcp.cargar`: `previsualizar_orden` y `cargar_orden` (`ordenes.gestionar`) y `preparar_subida` (`documentacion.gestionar`).
 
 ---
+
+### Calidad — Fin de línea (`/calidad`, rama `feature/calidad-fin-de-linea`)
+
+Contrato completo (bodies y DTOs) en `diseño.md` §23.6–23.7.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/calidad/estaciones?planilla=FIN_DE_LINEA\|RECLAMOS` | Estaciones con esa planilla visibles para el usuario, con `puede_cargar` |
+| GET / PUT | `/calidad/partes/:estacionTrabajoId/:fecha` | Parte del día (observaciones, operarios; 409 `PARTE_DESACTUALIZADO`) |
+| POST | `/calidad/partes/:estacionTrabajoId/:fecha/escanear` | `{codigo}` QR, pieza o `pedido id` → `CONTROLADO` / `YA_CONTROLADO` (422 `CODIGO_INVALIDO`, 404 `MODULO_NO_EN_PEDIDO`, 403 sin la estación) |
+| POST | `/calidad/partes/:estacionTrabajoId/:fecha/controlar-modulo` | `{modulo_id}` marca a mano |
+| GET | `/calidad/mis-controles` | Historial de Escanear: los controles del usuario de las últimas 24 h (también cancelados), lo más reciente primero, hasta 300 (`diseño.md` §23.20) |
+| POST / PATCH | `/calidad/controles/:id/cancelar` · `/calidad/controles/:id` | Cancelar con motivo · pasar a accesorio/módulo (solo pedidos fuera de la app; si no, 409) |
+| GET | `/calidad/pedidos/:codigo/avance` · `/calidad/pedidos/buscar?q=[&sin_terminados=1]` | Avance del pedido · buscar pedidos (con `sin_terminados=1`, sin los que ya figuran como terminados; `diseño.md` §23.21) |
+| POST | `/calidad/partes/:estacionTrabajoId/:fecha/pedidos-terminados` · `/calidad/pedidos-terminados/:id/anular` | Pedido terminado · anular |
+| POST / PUT / DELETE | `/calidad/partes/:estacionTrabajoId/:fecha/reclamos` · `/calidad/reclamos/:id` | Reclamos (borrado lógico). Body `{codigo, pedido_recorte?, modulos: [{cantidad, tipo, acabado, …}], observaciones?}` (con `pedido_recorte`, todas las filas con `id_escena`; sin él, ninguna — §23.26); detalle en `calidad_reclamo_modulo` (migración `20261211120000_calidad_reclamo_modulos`, solo en `Neostone_test`); `diseño.md` §23.24 |
+| — | Acabados (§23.25) | `CalidadTerminacion`: MELAMINA, MELAMINA_VIDRIO, PVC (termolaminado 3D), PVC_VIDRIO, ALUMINIO, ALUMINIO_VIDRIO (VIDRIO, valor viejo); migraciones `20261211160000` y `20261211160100`, solo en `Neostone_test` |
+| GET | `/calidad/reclamos/pedido-teowin/:codigo` | Módulos del pedido de recorte en TeoWin (solo SELECT) con tipo, acabado y modelo; 404 si no está, 502 si TeoWin falla (`calidad.controlar`) |
+| GET | `/calidad/registros?desde&hasta` | Cada marca (también canceladas) con `fecha` del parte y `estacion {id, nombre}`; quien ve todo, todas las estaciones; el operario, sus estaciones de Fin de línea (máx. 400 días) |
+| GET | `/calidad/indicadores?desde&hasta` | Filas agregadas por día, catálogo, modelo, terminación, tipo y pedido (máx. 400 días); pedidos terminados con `pedido_id` (o `null` si no está en la app) |
+
+`GET /pedidos/:id/modulos` y `GET /modulos/:id` suman `calidad: {estado, color} | null`: el estado productivo de la estación que controló el módulo (p. ej. «Control de Calidad»; si la estación no tiene estado, ese nombre por defecto). La hora y quién no se exponen ahí: quedan en el parte del día y los indicadores (`diseño.md` §23.12).
 
 ## TeoWin: restricción de solo lectura
 

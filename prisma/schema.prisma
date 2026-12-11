@@ -95,6 +95,8 @@ model Pedido {
   modulosTermoSinCorte ModuloTermoSinCorte[]
 
   planificacionItems PlanificacionItem[]
+  calidadControles   CalidadControl[]
+  calidadTerminados  CalidadPedidoTerminado[]
 
   @@map("pedido")
 }
@@ -118,10 +120,11 @@ model Modulo {
   termo_resuelto_por String?
   termo_resuelto_en  DateTime?
 
-  pedido        Pedido         @relation(fields: [pedido_id], references: [id])
-  despieceTipos DespieceTipo[]
-  planos        PlanoPedido[]
-  partida       ModuloPartida?
+  pedido           Pedido           @relation(fields: [pedido_id], references: [id])
+  despieceTipos    DespieceTipo[]
+  planos           PlanoPedido[]
+  partida          ModuloPartida?
+  calidadControles CalidadControl[]
 
   @@map("modulo")
 }
@@ -407,6 +410,13 @@ model Usuario {
   observacionesPlanificacion PlanificacionObservacion[]
   estadoProduccion           UsuarioEstadoProduccion?
   tokensApi                  TokenApi[]
+  calidadOperario            CalidadParteOperario[]
+  calidadControlados         CalidadControl[]           @relation("CalidadControlControladoPor")
+  calidadCancelados          CalidadControl[]           @relation("CalidadControlCanceladoPor")
+  calidadTerminados          CalidadPedidoTerminado[]   @relation("CalidadTerminadoConfirmadoPor")
+  calidadTerminadosAnulados  CalidadPedidoTerminado[]   @relation("CalidadTerminadoAnuladoPor")
+  calidadPartesCreados       CalidadParte[]
+  calidadReclamosCreados     CalidadReclamo[]
 
   @@index([rol_id])
   @@map("usuario")
@@ -562,13 +572,13 @@ enum MesaTamano {
 // En PVC `cantidad_piezas` = suma de las piezas de sus pedidos (lo calcula el backend).
 // `mesa_chica` / `mesa_grande` quedaron sin uso (se conservan en la tabla; la API ya no los expone).
 model PlanillaFila {
-  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  planilla_id     String      @db.Uuid
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planilla_id     String       @db.Uuid
   orden           Int
   hora_inicio     String?
   hora_fin        String?
-  pedido_codigo   String      @default("")
-  pedido_id       String?     @db.Uuid
+  pedido_codigo   String       @default("")
+  pedido_id       String?      @db.Uuid
   cantidad_piezas Int?
   observaciones   String?
   colocacion_pvc  String?
@@ -686,11 +696,16 @@ model EstacionTrabajo {
   estado_id               String?                 @db.Uuid
   // Planificación asignada a la estación (null = no ve ninguna). Varias estaciones pueden tener la misma.
   plantilla_planificacion PlantillaPlanificacion?
+  // La estación completa el parte de Fin de línea de Calidad (diseño.md §23).
+  calidad                 Boolean                 @default(false)
+  // La estación carga los reclamos de Calidad (diseño.md §23.11).
+  reclamos                Boolean                 @default(false)
 
   estado              EstadoProduccion?         @relation(fields: [estado_id], references: [id], onDelete: Restrict)
   planillas           EstacionTrabajoPlanilla[]
   usuarios            UsuarioEstacionTrabajo[]
   planillasProduccion PlanillaProduccion[]
+  calidadPartes       CalidadParte[]
 
   @@index([estado_id])
   @@map("estacion_trabajo")
@@ -849,4 +864,156 @@ model McpRegistro {
 
   @@index([creado_en])
   @@map("mcp_registro")
+}
+
+// ───────────── Calidad: Parte diario de Fin de línea (diseño.md §23) ─────────────
+// Aparte de PlanillaEstacion (no se toca ese enum). Índices únicos parciales (solo en la migración SQL):
+//   calidad_control (pedido_codigo, id_escena) WHERE cancelado_en IS NULL
+//   calidad_pedido_terminado (pedido_codigo) WHERE anulado_en IS NULL
+
+// diseño.md §23.25: PVC = termolaminado 3D; *_VIDRIO = con puerta o frente de vidrio. VIDRIO es el valor viejo (ya no se usa).
+enum CalidadTerminacion {
+  MELAMINA
+  VIDRIO
+  PVC
+  MELAMINA_VIDRIO
+  PVC_VIDRIO
+  ALUMINIO
+  ALUMINIO_VIDRIO
+}
+
+enum CalidadOrigen {
+  QR
+  PIEZA
+  MANUAL
+}
+
+model CalidadParte {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  estacion_trabajo_id String   @db.Uuid
+  fecha               DateTime @db.Date
+  observaciones       String?
+  creado_por          String   @db.Uuid
+  creado_en           DateTime @default(now())
+  actualizado_en      DateTime @default(now())
+
+  estacion          EstacionTrabajo          @relation(fields: [estacion_trabajo_id], references: [id], onDelete: Restrict)
+  creador           Usuario                  @relation(fields: [creado_por], references: [id])
+  operarios         CalidadParteOperario[]
+  controles         CalidadControl[]
+  pedidosTerminados CalidadPedidoTerminado[]
+  reclamos          CalidadReclamo[]
+
+  @@unique([estacion_trabajo_id, fecha])
+  @@index([fecha])
+  @@map("calidad_parte")
+}
+
+model CalidadParteOperario {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id   String  @db.Uuid
+  usuario_id String? @db.Uuid
+  nombre     String
+  bloqueado  Boolean @default(false)
+  orden      Int     @default(0)
+
+  parte   CalidadParte @relation(fields: [parte_id], references: [id], onDelete: Cascade)
+  usuario Usuario?     @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+
+  @@unique([parte_id, usuario_id])
+  @@index([usuario_id])
+  @@map("calidad_parte_operario")
+}
+
+model CalidadControl {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id           String              @db.Uuid
+  pedido_codigo      String
+  id_escena          Int
+  pedido_id          String?             @db.Uuid
+  modulo_id          String?             @db.Uuid
+  en_app             Boolean
+  es_accesorio       Boolean             @default(false)
+  origen             CalidadOrigen
+  cliente            String?
+  descripcion        String
+  catalogo           LineaProducto?
+  modelo             String?
+  terminacion        CalidadTerminacion?
+  tipo               String?
+  controlado_en      DateTime            @default(now())
+  controlado_por     String              @db.Uuid
+  cancelado_en       DateTime?
+  cancelado_por      String?             @db.Uuid
+  motivo_cancelacion String?
+
+  parte       CalidadParte @relation(fields: [parte_id], references: [id], onDelete: Restrict)
+  pedido      Pedido?      @relation(fields: [pedido_id], references: [id], onDelete: SetNull)
+  modulo      Modulo?      @relation(fields: [modulo_id], references: [id], onDelete: SetNull)
+  controlador Usuario      @relation("CalidadControlControladoPor", fields: [controlado_por], references: [id])
+  cancelador  Usuario?     @relation("CalidadControlCanceladoPor", fields: [cancelado_por], references: [id])
+
+  @@index([parte_id])
+  @@index([controlado_en])
+  @@index([pedido_codigo])
+  @@map("calidad_control")
+}
+
+model CalidadPedidoTerminado {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id       String    @db.Uuid
+  pedido_codigo  String
+  pedido_id      String?   @db.Uuid
+  cliente        String?
+  confirmado_en  DateTime  @default(now())
+  confirmado_por String    @db.Uuid
+  anulado_en     DateTime?
+  anulado_por    String?   @db.Uuid
+
+  parte       CalidadParte @relation(fields: [parte_id], references: [id], onDelete: Restrict)
+  pedido      Pedido?      @relation(fields: [pedido_id], references: [id], onDelete: SetNull)
+  confirmador Usuario      @relation("CalidadTerminadoConfirmadoPor", fields: [confirmado_por], references: [id])
+  anulador    Usuario?     @relation("CalidadTerminadoAnuladoPor", fields: [anulado_por], references: [id])
+
+  @@index([parte_id])
+  @@index([pedido_codigo])
+  @@map("calidad_pedido_terminado")
+}
+
+model CalidadReclamo {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id        String    @db.Uuid
+  codigo          String
+  pedido_original String?
+  modulos         Int
+  observaciones   String?
+  creado_por      String    @db.Uuid
+  creado_en       DateTime  @default(now())
+  eliminado_en    DateTime?
+
+  parte   CalidadParte @relation(fields: [parte_id], references: [id], onDelete: Restrict)
+  creador Usuario      @relation(fields: [creado_por], references: [id])
+  detalle CalidadReclamoModulo[]
+
+  @@index([parte_id])
+  @@map("calidad_reclamo")
+}
+
+// Detalle de módulos reclamados (diseño.md §23): una fila por tipo/acabado/modelo.
+model CalidadReclamoModulo {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reclamo_id  String  @db.Uuid
+  cantidad    Int
+  tipo        String
+  acabado     String
+  modelo      String?
+  id_escena   Int?
+  descripcion String?
+  capitulo    String?
+  orden       Int     @default(0)
+
+  reclamo CalidadReclamo @relation(fields: [reclamo_id], references: [id], onDelete: Cascade)
+
+  @@index([reclamo_id])
+  @@map("calidad_reclamo_modulo")
 }
