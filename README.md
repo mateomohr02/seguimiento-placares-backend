@@ -216,7 +216,7 @@ Un servidor **MCP** dentro del backend para que Claude Code y Claude Desktop con
 - **Rutas**: `POST /api/mcp` (transporte Streamable HTTP sin estado), `POST /api/mcp/subidas/:ticket` (subida de archivos) y `/api/tokens-api` (gestión de tokens, solo admin). Ver la [documentación de la API](#mcp-apimcp-rama-featuremcp).
 - **Permisos nuevos**: `mcp.usar` (admin, tecnica, gerencia), `mcp.cargar` (admin) y `tokens.gestionar` (admin). Cada request arma el servidor con solo las herramientas que el usuario puede usar (14 en total; las 3 de carga, solo admin).
 - **Variable de entorno**: `APP_URL_PUBLICA` (opcional; por defecto `https://192.168.3.143`).
-- **Migración** `20261127120000_mcp_tokens` (aditiva, con `down.sql`; aplicada **solo en `Neostone_test`**): tablas `token_api` y `mcp_registro` y los tres permisos. Para revertirla, ejecutá su `down.sql` (borra los permisos y sus asignaciones y elimina las dos tablas) y borrá su fila de `_prisma_migrations`.
+- **Migración** `20261127120000_mcp_tokens` (aditiva, con `down.sql`; en producción desde el deploy del 2026-12-07): tablas `token_api` y `mcp_registro` y los tres permisos. Para revertirla, ejecutá su `down.sql` (borra los permisos y sus asignaciones y elimina las dos tablas) y borrá su fila de `_prisma_migrations`.
 - **Límites**: 120 llamadas por minuto por token (en memoria), 30 segundos por herramienta y 200 KB de respuesta. Cada llamada se guarda en `mcp_registro` (argumentos recortados a 4 KB; se purga lo de más de 90 días).
 - **Dependencias nuevas**: `@modelcontextprotocol/sdk` (el servidor) y `pdfjs-dist` (leer las hojas de corte para `consumo_placas`).
 - **Producción**: Caddy tiene que mandar `/api/mcp*` a `127.0.0.1:4000` (ver `infra/deploy/LEEME.txt`). Sin eso, el MCP no se alcanza desde la red.
@@ -589,7 +589,7 @@ Detalle en `diseño.md` §22.
 
 ---
 
-### 17. Calidad: parte diario de Fin de línea (rama `feature/calidad-fin-de-linea`)
+### 17. Calidad: parte diario de Fin de línea (en producción desde 2026-12-11)
 
 - Una estación marcada «Fin de línea (Calidad)» (`estacion_trabajo.calidad`) completa un parte por día (`calidad_parte`). Sus miembros escanean la etiqueta de despacho del módulo (QR `NEO1` con campos separados por TAB o `|`) o la de una pieza (7 dígitos): el módulo queda **controlado** con fecha, hora y quién (`calidad_control`). **No cambia el estado de corte** de piezas, módulos ni pedidos.
 - Un solo control vigente por `pedido_codigo` + `id_escena` (índice único parcial); repetir el escaneo responde `YA_CONTROLADO`. La marca se cancela con motivo (queda registrada).
@@ -819,7 +819,7 @@ Herramientas (nombre: permisos, además de `mcp.usar`): `buscar_ordenes`, `detal
 
 ---
 
-### Calidad — Fin de línea (`/calidad`, rama `feature/calidad-fin-de-linea`)
+### Calidad — Fin de línea (`/calidad`)
 
 Contrato completo (bodies y DTOs) en `diseño.md` §23.6–23.7.
 
@@ -833,8 +833,8 @@ Contrato completo (bodies y DTOs) en `diseño.md` §23.6–23.7.
 | POST / PATCH | `/calidad/controles/:id/cancelar` · `/calidad/controles/:id` | Cancelar con motivo · pasar a accesorio/módulo (solo pedidos fuera de la app; si no, 409) |
 | GET | `/calidad/pedidos/:codigo/avance` · `/calidad/pedidos/buscar?q=[&sin_terminados=1]` | Avance del pedido · buscar pedidos (con `sin_terminados=1`, sin los que ya figuran como terminados; `diseño.md` §23.21) |
 | POST | `/calidad/partes/:estacionTrabajoId/:fecha/pedidos-terminados` · `/calidad/pedidos-terminados/:id/anular` | Pedido terminado · anular |
-| POST / PUT / DELETE | `/calidad/partes/:estacionTrabajoId/:fecha/reclamos` · `/calidad/reclamos/:id` | Reclamos (borrado lógico). Body `{codigo, pedido_recorte?, modulos: [{cantidad, tipo, acabado, …}], observaciones?}` (con `pedido_recorte`, todas las filas con `id_escena`; sin él, ninguna — §23.26); detalle en `calidad_reclamo_modulo` (migración `20261211120000_calidad_reclamo_modulos`, solo en `Neostone_test`); `diseño.md` §23.24 |
-| — | Acabados (§23.25) | `CalidadTerminacion`: MELAMINA, MELAMINA_VIDRIO, PVC (termolaminado 3D), PVC_VIDRIO, ALUMINIO, ALUMINIO_VIDRIO (VIDRIO, valor viejo); migraciones `20261211160000` y `20261211160100`, solo en `Neostone_test` |
+| POST / PUT / DELETE | `/calidad/partes/:estacionTrabajoId/:fecha/reclamos` · `/calidad/reclamos/:id` | Reclamos (borrado lógico). Body `{codigo, pedido_recorte?, modulos: [{cantidad, tipo, acabado, …}], observaciones?}` (con `pedido_recorte`, todas las filas con `id_escena`; sin él, ninguna — §23.26); detalle en `calidad_reclamo_modulo` (migración `20261211120000_calidad_reclamo_modulos`); `diseño.md` §23.24 |
+| — | Acabados (§23.25) | `CalidadTerminacion`: MELAMINA, MELAMINA_VIDRIO, PVC (termolaminado 3D), PVC_VIDRIO, ALUMINIO, ALUMINIO_VIDRIO (VIDRIO, valor viejo); migraciones `20261211160000` y `20261211160100` |
 | GET | `/calidad/reclamos/pedido-teowin/:codigo` | Módulos del pedido de recorte en TeoWin (solo SELECT) con tipo, acabado y modelo; 404 si no está, 502 si TeoWin falla (`calidad.controlar`) |
 | GET | `/calidad/registros?desde&hasta` | Cada marca (también canceladas) con `fecha` del parte y `estacion {id, nombre}`; quien ve todo, todas las estaciones; el operario, sus estaciones de Fin de línea (máx. 400 días) |
 | GET | `/calidad/indicadores?desde&hasta` | Filas agregadas por día, catálogo, modelo, terminación, tipo y pedido (máx. 400 días); pedidos terminados con `pedido_id` (o `null` si no está en la app) |
