@@ -7,6 +7,7 @@ import { parseIdParam } from "../../utils/parseIdParam";
 import { parsearBody } from "../../utils/parsearBody";
 import { requierePermiso } from "../auth/auth.middleware";
 import { PERMISOS } from "../auth/permisos";
+import { modulosDePedidoTeowin } from "./pedido-teowin";
 import { ReclamoSchema } from "./reclamo";
 import { avancePedido, buscarPedidos } from "./services/avance.service";
 import { anularPedidoTerminado, crearReclamo, editarReclamo, eliminarReclamo, terminarPedido } from "./services/cierre.service";
@@ -93,6 +94,15 @@ calidadRouter.patch(
   catchAsync(async (req, res) => sendResponse(res, 200, await cambiarAccesorio(req.usuario!, parseIdParam(req.params.id), parsearBody(AccesorioSchema, req.body).es_accesorio))),
 );
 calidadRouter.post("/pedidos-terminados/:id/anular", controlar, catchAsync(async (req, res) => sendResponse(res, 200, await anularPedidoTerminado(req.usuario!, parseIdParam(req.params.id)))));
+calidadRouter.get(
+  "/reclamos/pedido-teowin/:codigo",
+  controlar,
+  catchAsync(async (req, res) => {
+    const codigo = String(req.params.codigo).trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{1,40}$/.test(codigo)) throw new AppError("El código de pedido no es válido (solo letras, números, guion y guion bajo; máximo 40).", 400);
+    sendResponse(res, 200, await modulosDePedidoTeowin(codigo));
+  }),
+);
 calidadRouter.put(
   "/reclamos/:id",
   controlar,

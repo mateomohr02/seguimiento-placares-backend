@@ -32,7 +32,7 @@ export async function indicadores(desdeStr?: string, hastaStr?: string) {
       select: { pedido_codigo: true, cliente: true, confirmado_en: true, parte: { select: { fecha: true } } },
       orderBy: { confirmado_en: "asc" },
     }),
-    prisma.calidadReclamo.findMany({ where: { eliminado_en: null, parte: enRango }, select: { codigo: true, modulos: true, parte: { select: { fecha: true } } }, orderBy: { creado_en: "asc" } }),
+    prisma.calidadReclamo.findMany({ where: { eliminado_en: null, parte: enRango }, select: { codigo: true, modulos: true, pedido_original: true, detalle: { select: { cantidad: true, tipo: true, acabado: true, modelo: true }, orderBy: { orden: "asc" } }, parte: { select: { fecha: true } } }, orderBy: { creado_en: "asc" } }),
   ]);
 
   const agregados = new Map<string, { fila: { fecha: string } & Record<string, unknown>; cantidad: number }>();
@@ -57,6 +57,6 @@ export async function indicadores(desdeStr?: string, hastaStr?: string) {
     hasta: fechaISO(hasta),
     controles: [...agregados.values()].map((a) => ({ ...a.fila, cantidad: a.cantidad })).sort((a, b) => a.fecha.localeCompare(b.fecha)),
     pedidos_terminados: terminados.map((t) => ({ fecha: fechaISO(t.parte.fecha), pedido_codigo: t.pedido_codigo, pedido_id: ids.get(t.pedido_codigo) ?? null, cliente: t.cliente, confirmado_en: t.confirmado_en.toISOString() })),
-    reclamos: reclamos.map((r) => ({ fecha: fechaISO(r.parte.fecha), codigo: r.codigo, modulos: r.modulos })),
+    reclamos: reclamos.map((r) => ({ fecha: fechaISO(r.parte.fecha), codigo: r.codigo, modulos: r.modulos, pedido_recorte: r.pedido_original, detalle: r.detalle })),
   };
 }

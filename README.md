@@ -833,7 +833,9 @@ Contrato completo (bodies y DTOs) en `diseño.md` §23.6–23.7.
 | POST / PATCH | `/calidad/controles/:id/cancelar` · `/calidad/controles/:id` | Cancelar con motivo · pasar a accesorio/módulo (solo pedidos fuera de la app; si no, 409) |
 | GET | `/calidad/pedidos/:codigo/avance` · `/calidad/pedidos/buscar?q=[&sin_terminados=1]` | Avance del pedido · buscar pedidos (con `sin_terminados=1`, sin los que ya figuran como terminados; `diseño.md` §23.21) |
 | POST | `/calidad/partes/:estacionTrabajoId/:fecha/pedidos-terminados` · `/calidad/pedidos-terminados/:id/anular` | Pedido terminado · anular |
-| POST / PUT / DELETE | `/calidad/partes/:estacionTrabajoId/:fecha/reclamos` · `/calidad/reclamos/:id` | Reclamos (borrado lógico) |
+| POST / PUT / DELETE | `/calidad/partes/:estacionTrabajoId/:fecha/reclamos` · `/calidad/reclamos/:id` | Reclamos (borrado lógico). Body `{codigo, pedido_recorte?, modulos: [{cantidad, tipo, acabado, …}], observaciones?}` (con `pedido_recorte`, todas las filas con `id_escena`; sin él, ninguna — §23.26); detalle en `calidad_reclamo_modulo` (migración `20261211120000_calidad_reclamo_modulos`, solo en `Neostone_test`); `diseño.md` §23.24 |
+| — | Acabados (§23.25) | `CalidadTerminacion`: MELAMINA, MELAMINA_VIDRIO, PVC (termolaminado 3D), PVC_VIDRIO, ALUMINIO, ALUMINIO_VIDRIO (VIDRIO, valor viejo); migraciones `20261211160000` y `20261211160100`, solo en `Neostone_test` |
+| GET | `/calidad/reclamos/pedido-teowin/:codigo` | Módulos del pedido de recorte en TeoWin (solo SELECT) con tipo, acabado y modelo; 404 si no está, 502 si TeoWin falla (`calidad.controlar`) |
 | GET | `/calidad/registros?desde&hasta` | Cada marca (también canceladas) con `fecha` del parte y `estacion {id, nombre}`; quien ve todo, todas las estaciones; el operario, sus estaciones de Fin de línea (máx. 400 días) |
 | GET | `/calidad/indicadores?desde&hasta` | Filas agregadas por día, catálogo, modelo, terminación, tipo y pedido (máx. 400 días); pedidos terminados con `pedido_id` (o `null` si no está en la app) |
 

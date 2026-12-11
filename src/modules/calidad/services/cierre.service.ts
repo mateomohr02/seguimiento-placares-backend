@@ -4,7 +4,7 @@ import { AppError } from "../../../utils/AppError";
 import type { UsuarioAutenticado } from "../../auth/auth.middleware";
 import { exigirAccesoParte } from "../acceso-calidad";
 import { pedidoTerminadoDTO, pedidoTerminadoInclude, reclamoDTO, reclamoInclude } from "../dto";
-import type { ReclamoInput } from "../reclamo";
+import { totalModulos, type ReclamoInput } from "../reclamo";
 import { asegurarParte } from "./partes.service";
 import { mismoCodigo, pedidoVigente } from "./pedidos";
 
@@ -39,10 +39,19 @@ export async function anularPedidoTerminado(u: UsuarioAutenticado, id: string) {
   return pedidoTerminadoDTO(await prisma.calidadPedidoTerminado.findUniqueOrThrow({ where: { id }, include: pedidoTerminadoInclude }));
 }
 
+const detalleData = (body: ReclamoInput) =>
+  body.modulos.map((m, orden) => ({
+    cantidad: m.cantidad, tipo: m.tipo, acabado: m.acabado, modelo: m.modelo ?? null,
+    id_escena: m.id_escena ?? null, descripcion: m.descripcion ?? null, capitulo: m.capitulo ?? null, orden,
+  }));
+
 export async function crearReclamo(u: UsuarioAutenticado, estacionId: string, fecha: string, body: ReclamoInput) {
   const parte = await asegurarParte(u, estacionId, fecha, "RECLAMOS");
   const r = await prisma.calidadReclamo.create({
-    data: { parte_id: parte.id, codigo: body.codigo, pedido_original: body.pedido_original ?? null, modulos: body.modulos, observaciones: body.observaciones ?? null, creado_por: u.id },
+    data: {
+      parte_id: parte.id, codigo: body.codigo, pedido_original: body.pedido_recorte ?? null, modulos: totalModulos(body.modulos),
+      observaciones: body.observaciones ?? null, creado_por: u.id, detalle: { create: detalleData(body) },
+    },
     include: reclamoInclude,
   });
   return reclamoDTO(r);
@@ -56,11 +65,17 @@ async function reclamoConAcceso(u: UsuarioAutenticado, id: string) {
 
 export async function editarReclamo(u: UsuarioAutenticado, id: string, body: ReclamoInput) {
   await reclamoConAcceso(u, id);
-  const r = await prisma.calidadReclamo.update({
-    where: { id },
-    data: { codigo: body.codigo, pedido_original: body.pedido_original ?? null, modulos: body.modulos, observaciones: body.observaciones ?? null },
-    include: reclamoInclude,
-  });
+  const [, r] = await prisma.$transaction([
+    prisma.calidadReclamoModulo.deleteMany({ where: { reclamo_id: id } }),
+    prisma.calidadReclamo.update({
+      where: { id },
+      data: {
+        codigo: body.codigo, pedido_original: body.pedido_recorte ?? null, modulos: totalModulos(body.modulos),
+        observaciones: body.observaciones ?? null, detalle: { create: detalleData(body) },
+      },
+      include: reclamoInclude,
+    }),
+  ]);
   return reclamoDTO(r);
 }
 

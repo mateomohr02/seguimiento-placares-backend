@@ -871,10 +871,15 @@ model McpRegistro {
 //   calidad_control (pedido_codigo, id_escena) WHERE cancelado_en IS NULL
 //   calidad_pedido_terminado (pedido_codigo) WHERE anulado_en IS NULL
 
+// diseño.md §23.25: PVC = termolaminado 3D; *_VIDRIO = con puerta o frente de vidrio. VIDRIO es el valor viejo (ya no se usa).
 enum CalidadTerminacion {
   MELAMINA
   VIDRIO
   PVC
+  MELAMINA_VIDRIO
+  PVC_VIDRIO
+  ALUMINIO
+  ALUMINIO_VIDRIO
 }
 
 enum CalidadOrigen {
@@ -988,7 +993,27 @@ model CalidadReclamo {
 
   parte   CalidadParte @relation(fields: [parte_id], references: [id], onDelete: Restrict)
   creador Usuario      @relation(fields: [creado_por], references: [id])
+  detalle CalidadReclamoModulo[]
 
   @@index([parte_id])
   @@map("calidad_reclamo")
+}
+
+// Detalle de módulos reclamados (diseño.md §23): una fila por tipo/acabado/modelo.
+model CalidadReclamoModulo {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reclamo_id  String  @db.Uuid
+  cantidad    Int
+  tipo        String
+  acabado     String
+  modelo      String?
+  id_escena   Int?
+  descripcion String?
+  capitulo    String?
+  orden       Int     @default(0)
+
+  reclamo CalidadReclamo @relation(fields: [reclamo_id], references: [id], onDelete: Cascade)
+
+  @@index([reclamo_id])
+  @@map("calidad_reclamo_modulo")
 }
