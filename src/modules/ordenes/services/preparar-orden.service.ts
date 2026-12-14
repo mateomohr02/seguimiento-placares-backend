@@ -2,12 +2,13 @@ import { prisma } from "../../../config/prisma";
 import { AppError } from "../../../utils/AppError";
 import {
   fetchModulosDePedido,
+  fetchModulosOcultos3D,
   fetchOrdenCabecera,
   fetchOrdenDespiece,
   fetchPartidasDeOrden,
   fetchPedidoInfo,
 } from "../../sync/teowin-orden.queries";
-import type { TeowinOrdenCabecera, TeowinPartidaRow, TeowinPedidoInfo } from "../../sync/teowin-orden.types";
+import type { TeowinModuloOculto3D, TeowinOrdenCabecera, TeowinPartidaRow, TeowinPedidoInfo } from "../../sync/teowin-orden.types";
 import { agruparDespiece, type DespieceGrupo } from "../../sync/agrupar-despiece";
 import { lineaDeModulo } from "../../sync/linea-producto";
 import { normalizarTexto } from "../../sync/partida";
@@ -52,6 +53,8 @@ export interface PedidoPreparado {
 export interface OrdenPreparada {
   cabecera: TeowinOrdenCabecera;
   pedidos: PedidoPreparado[];
+  /** Módulos de la orden que son artículos ocultos en 3D (TeoWin no los despieza). Solo informativo (diseño.md §21.13). */
+  ocultos_3d: TeowinModuloOculto3D[];
 }
 
 // Todo lo que hace falta para cargar una orden, leído de TeoWin (solo lectura) y calculado, SIN escribir nada.
@@ -95,6 +98,14 @@ export async function prepararOrden(codigoOrdenFabricacion: number, { aceptarCar
   const codigosPedido = [...new Set(despieceRows.map((r) => r.pedido))];
   const pedidosInfo = await Promise.all(codigosPedido.map((codigo) => fetchPedidoInfo(codigo)));
   const modulosPorPedido = await Promise.all(codigosPedido.map((codigo) => fetchModulosDePedido(codigo)));
+
+  // El aviso de ocultos es informativo: si TeoWin falla acá, la previsualización y la carga siguen sin él.
+  let ocultos_3d: TeowinModuloOculto3D[] = [];
+  try {
+    ocultos_3d = await fetchModulosOcultos3D(codigoOrdenFabricacion);
+  } catch (err) {
+    console.error(`[orden] no se pudieron leer los módulos ocultos en 3D de la orden ${codigoOrdenFabricacion}:`, err instanceof Error ? err.message : err);
+  }
 
   const pedidos: PedidoPreparado[] = codigosPedido.map((codigoPedido, i) => {
     const modulosInfo = modulosPorPedido[i];
@@ -153,7 +164,7 @@ export async function prepararOrden(codigoOrdenFabricacion: number, { aceptarCar
     return { codigo_pedido: codigoPedido, info: pedidosInfo[i], modulos, sin_piezas };
   });
 
-  return { cabecera, pedidos };
+  return { cabecera, pedidos, ocultos_3d };
 }
 
 // ---- Previsualización -----------------------------------------------------------------------------------------
@@ -165,9 +176,12 @@ export interface ModuloPreviewDTO {
   termo_despiece: number;
   termo_partida: number;
   coincide: boolean;
+  /** Artículo oculto en 3D en TeoWin: no se despieza ni se corta. */
+  oculto_3d: boolean;
 }
 
 export interface ModuloSinPiezasDTO extends ModuloSinPiezas {
+  oculto_3d: boolean;
   /** Siempre false: despiece 0 contra una partida > 0, así que siempre hay que resolverlo. */
   coincide: false;
 }
@@ -190,6 +204,14 @@ export interface PedidoPreviewDTO {
   modulos_sin_piezas: ModuloSinPiezasDTO[];
 }
 
+export interface ModuloOculto3DDTO {
+  pedido: string;
+  modulo_id: number;
+  descripcion: string;
+  /** FAMILIA/ARTICULO. */
+  articulo: string;
+}
+
 export interface OrdenPreviewDTO {
   codigoOrdenFabricacion: number;
   numeroOrdenCustom: string;
@@ -197,9 +219,21 @@ export interface OrdenPreviewDTO {
   /** true si algún módulo tiene diferencia entre despiece y partida (hay que resolverlo para cargar la orden). */
   hayDiferencias: boolean;
   pedidos: PedidoPreviewDTO[];
+  /** Módulos ocultos en 3D de toda la orden (también de pedidos sin piezas de corte), ordenados por pedido y módulo. */
+  modulos_ocultos_3d: ModuloOculto3DDTO[];
 }
 
 export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
+  const clave = (pedido: string, modulo_id: number) => `${pedido.trim()}|${modulo_id}`;
+  const ocultos = new Set(o.ocultos_3d.map((m) => clave(m.pedido, m.modulo_id)));
+  const modulos_ocultos_3d = o.ocultos_3d
+    .map((m): ModuloOculto3DDTO => ({
+      pedido: m.pedido.trim(),
+      modulo_id: m.modulo_id,
+      descripcion: m.descripcion?.trim() || `Módulo ${m.modulo_id}`,
+      articulo: `${m.familia.trim()}/${m.articulo.trim()}`,
+    }))
+    .sort((a, b) => a.pedido.localeCompare(b.pedido) || a.modulo_id - b.modulo_id);
   const pedidos = o.pedidos.map((p): PedidoPreviewDTO => {
     const modulos = p.modulos.map(
       (m): ModuloPreviewDTO => ({
@@ -209,10 +243,11 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
         termo_despiece: m.termo_despiece,
         termo_partida: m.termo_partida,
         coincide: coincide(m),
+        oculto_3d: ocultos.has(clave(m.pedido, m.modulo_id)),
       }),
     );
     const termo_despiece = modulos.reduce((n, m) => n + m.termo_despiece, 0);
-    const modulos_sin_piezas = p.sin_piezas.map((s): ModuloSinPiezasDTO => ({ ...s, coincide: false }));
+    const modulos_sin_piezas = p.sin_piezas.map((s): ModuloSinPiezasDTO => ({ ...s, coincide: false, oculto_3d: ocultos.has(clave(s.pedido, s.modulo_id)) }));
     const termo_partida =
       modulos.reduce((n, m) => n + m.termo_partida, 0) + modulos_sin_piezas.reduce((n, m) => n + m.termo_partida, 0);
     return {
@@ -232,6 +267,7 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
     descripcion: o.cabecera.descripcion,
     hayDiferencias: pedidos.some((p) => !p.coincide),
     pedidos,
+    modulos_ocultos_3d,
   };
 }
 
