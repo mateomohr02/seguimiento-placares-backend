@@ -64,3 +64,12 @@ export interface TeowinPartidaRow {
   total: number | null;
   capitulo: string | null;
 }
+
+/** Módulo raíz de una orden cuyo artículo está oculto en 3D en TeoWin (tarticulo.invisible3D = 1): TeoWin no lo despieza. */
+export interface TeowinModuloOculto3D {
+  pedido: string;
+  modulo_id: number;
+  familia: string;
+  articulo: string;
+  descripcion: string | null;
+}
