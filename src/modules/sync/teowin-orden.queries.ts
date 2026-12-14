@@ -4,6 +4,7 @@ import { CATALOGO_MATERIALES, FAMILIAS_TABLERO_SQL, seTermolamina } from "./term
 import type {
   TeowinDespieceRow,
   TeowinModuloInfo,
+  TeowinModuloOculto3D,
   TeowinOrdenCabecera,
   TeowinPartidaRow,
   TeowinPedidoInfo,
@@ -203,6 +204,41 @@ export async function fetchPartidasDeOrden(orden: number): Promise<TeowinPartida
          ON cap0.codPresupuesto = d.presupuesto AND cap0.codigo = 0
      WHERE ofab.codigoOrdenFabricacion = @orden
        AND d.idCatalogo IN (${CATALOGOS_SQL})`,
+    { orden },
+  );
+}
+
+// Módulos (raíz, codigoPadre = -1) de la orden cuyo artículo está oculto en 3D (tarticulo.invisible3D = 1): TeoWin no los
+// despieza ni los manda a cortar. Solo informativo para la previsualización (diseño.md §21.13). `a.idCatalogo` y el
+// OUTER APPLY TOP 1 (ESP antes que ES) evitan filas duplicadas, igual que en fetchModulosDePedido. Solo SELECT.
+export async function fetchModulosOcultos3D(orden: number): Promise<TeowinModuloOculto3D[]> {
+  return teowinQuery<TeowinModuloOculto3D>(
+    `SELECT
+        d.presupuesto  AS pedido,
+        d.idEscena     AS modulo_id,
+        d.familia,
+        d.articulo,
+        ad.descripcion
+     FROM tOrdenesFabricacion ofab
+     JOIN tdespieceLineaPresupuesto d
+         ON d.presupuesto = ofab.codigoPresupuesto
+        AND d.codigoPadre = -1
+        AND d.idCatalogo IN (${CATALOGOS_SQL})
+     JOIN tarticulo a
+         ON a.familia = d.familia
+        AND a.codigo = d.articulo
+        AND a.idCatalogo = d.idCatalogo
+        AND a.invisible3D = 1
+     OUTER APPLY (
+         SELECT TOP 1 x.descripcion
+         FROM tArticuloDescripciones x
+         WHERE x.familia = d.familia
+           AND x.articulo = d.articulo
+           AND x.idCatalogo = d.idCatalogo
+           AND x.idioma IN ('ESP', 'ES')
+         ORDER BY CASE WHEN x.idioma = 'ESP' THEN 0 ELSE 1 END
+     ) ad
+     WHERE ofab.codigoOrdenFabricacion = @orden`,
     { orden },
   );
 }

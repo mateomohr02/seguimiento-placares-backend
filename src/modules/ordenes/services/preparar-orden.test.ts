@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { TeowinModuloOculto3D } from "../../sync/teowin-orden.types";
 import { toOrdenPreviewDTO, type ModuloPreparado, type OrdenPreparada } from "./preparar-orden.service";
 import { resolverModuloTermo, totalTermo } from "../../sync/termolaminado";
 
@@ -14,7 +15,7 @@ const modulo = (modulo_id: number, termo_despiece: number, termo_partida: number
   termo_partida,
 });
 
-const orden = (sinPiezas: number[]): OrdenPreparada => ({
+const orden = (sinPiezas: number[], ocultos_3d: TeowinModuloOculto3D[] = []): OrdenPreparada => ({
   cabecera: { numeroOrden: 1, numeroOrdenCustom: "X", descripcion: "" } as OrdenPreparada["cabecera"],
   pedidos: [
     {
@@ -24,6 +25,7 @@ const orden = (sinPiezas: number[]): OrdenPreparada => ({
       sin_piezas: sinPiezas.map((n, i) => ({ pedido: "P-1", modulo_id: 50 + i, descripcion: "S", termo_despiece: 0 as const, termo_partida: n })),
     },
   ],
+  ocultos_3d,
 });
 
 test("previsualizar: despiece del pedido no cuenta los sin piezas; partida sí; modulos[] trae todos", () => {
@@ -69,4 +71,44 @@ test("un módulo sin piezas necesita resolución y MANUAL/PARTIDA/DESPIECE funci
   assert.equal(resolverModuloTermo(m, { pedido: "P-1", modulo_id: 50, origen: "PARTIDA" })?.cantidad, 2);
   assert.equal(resolverModuloTermo(m, { pedido: "P-1", modulo_id: 50, origen: "DESPIECE" })?.cantidad, 0);
   assert.equal(resolverModuloTermo(m, { pedido: "P-1", modulo_id: 50, origen: "MANUAL", cantidad: 7 })?.cantidad, 7);
+});
+
+test("ocultos 3D: lista a nivel de orden, ordenada, con articulo FAMILIA/ARTICULO y descripción por defecto", () => {
+  const dto = toOrdenPreviewDTO(
+    orden([], [
+      { pedido: "P-2", modulo_id: 9, familia: "C ", articulo: "HEL-W ", descripcion: null },
+      { pedido: "P-1", modulo_id: 2, familia: "PLP", articulo: "BI-AJG", descripcion: "PLACA" },
+    ]),
+  );
+  // P-2 no tiene piezas de corte (no está en pedidos[]) y aparece igual.
+  assert.deepEqual(dto.modulos_ocultos_3d, [
+    { pedido: "P-1", modulo_id: 2, descripcion: "PLACA", articulo: "PLP/BI-AJG" },
+    { pedido: "P-2", modulo_id: 9, descripcion: "Módulo 9", articulo: "C/HEL-W" },
+  ]);
+});
+
+test("ocultos 3D: marca oculto_3d en modulos y en modulos_sin_piezas", () => {
+  const oculto = (modulo_id: number): TeowinModuloOculto3D => ({ pedido: "P-1", modulo_id, familia: "F", articulo: "A", descripcion: null });
+  const p = toOrdenPreviewDTO(orden([2], [oculto(2), oculto(50)])).pedidos[0];
+  assert.deepEqual(p.modulos.map((m) => m.oculto_3d), [false, true]);
+  assert.deepEqual(p.modulos_sin_piezas.map((m) => m.oculto_3d), [true]);
+});
+
+test("ocultos 3D: no cambian coincide, hayDiferencias ni totales", () => {
+  const ocultos: TeowinModuloOculto3D[] = [{ pedido: "P-1", modulo_id: 2, familia: "F", articulo: "A", descripcion: null }];
+  const sin = toOrdenPreviewDTO(orden([2]));
+  const con = toOrdenPreviewDTO(orden([2], ocultos));
+  assert.equal(con.hayDiferencias, sin.hayDiferencias);
+  const [a, b] = [sin.pedidos[0], con.pedidos[0]];
+  assert.deepEqual(
+    [b.termo_despiece, b.termo_partida, b.coincide, b.modulos.map((m) => m.coincide)],
+    [a.termo_despiece, a.termo_partida, a.coincide, a.modulos.map((m) => m.coincide)],
+  );
+});
+
+test("sin ocultos: lista vacía", () => {
+  const dto = toOrdenPreviewDTO(orden([2]));
+  assert.deepEqual(dto.modulos_ocultos_3d, []);
+  const p = dto.pedidos[0];
+  assert.ok([...p.modulos, ...p.modulos_sin_piezas].every((m) => m.oculto_3d === false));
 });
