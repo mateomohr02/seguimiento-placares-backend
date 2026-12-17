@@ -14,6 +14,8 @@ export interface EstacionDeSesion {
   calidad: boolean;
   /** La estación carga los reclamos de Calidad (diseño.md §23.11). */
   reclamos: boolean;
+  /** La estación completa el parte diario de Armado (diseño.md §24). */
+  armado: boolean;
 }
 
 export interface UsuarioDeSesion {
@@ -38,7 +40,7 @@ const usuarioSesionSelect = {
   rol: { select: { nombre: true, permisos: { select: { permiso_clave: true } } } },
   estaciones: {
     where: { estacion: { activa: true } },
-    select: { estacion: { select: { id: true, nombre: true, estado_id: true, calidad: true, reclamos: true, planillas: { select: { planilla: true } } } } },
+    select: { estacion: { select: { id: true, nombre: true, estado_id: true, calidad: true, reclamos: true, armado: true, planillas: { select: { planilla: true } } } } },
   },
 } satisfies Prisma.UsuarioSelect;
 
@@ -49,7 +51,7 @@ export async function cargarUsuarioDeSesion(where: Prisma.UsuarioWhereUniqueInpu
   const u = await prisma.usuario.findUnique({ where, select: usuarioSesionSelect });
   if (!u || !u.activo) return null;
   const estaciones = u.estaciones
-    .map(({ estacion: e }) => ({ id: e.id, nombre: e.nombre, estado_id: e.estado_id, calidad: e.calidad, reclamos: e.reclamos, planillas: ordenarPlanillas(e.planillas.map((p) => p.planilla)) }))
+    .map(({ estacion: e }) => ({ id: e.id, nombre: e.nombre, estado_id: e.estado_id, calidad: e.calidad, reclamos: e.reclamos, armado: e.armado, planillas: ordenarPlanillas(e.planillas.map((p) => p.planilla)) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   return {
     id: u.id,

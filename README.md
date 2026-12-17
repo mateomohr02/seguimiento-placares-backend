@@ -598,6 +598,15 @@ Detalle en `diseño.md` §22.
 - Planillas por estación, como Termolaminado: «Fin de línea» (`estacion_trabajo.calidad`) y «Reclamos» (`estacion_trabajo.reclamos`). **Solo cargan los operarios de una estación activa con esa planilla, y admin en todas** (sin excepción para `planillas.configurar`); quien tiene `calidad.indicadores` o `planillas.configurar` ve todas en lectura (`puede_cargar` / `puede_cargar_reclamos` en el parte). Permisos `calidad.controlar` (admin, técnica, fábrica) y `calidad.indicadores` (admin, técnica, gerencia). Migraciones `20261209120000_calidad_fin_de_linea` y `20261209150000_calidad_reclamos` (con `down.sql`).
 - El avance del pedido trae `modulos_lista` (toda la modulación con su control) y `accesorios_grupos` (misma descripción y L/H/P → un grupo con `controlados` de `total`). Reglas: `diseño.md` §23.11.
 
+### 18. Armado: parte diario por escaneo (rama `feature/armado`, 2026-12-17)
+
+- Una estación marcada «Armado» (`estacion_trabajo.armado`) completa un parte por día (`armado_parte`). Sus operarios escanean la etiqueta del módulo (mismo QR y código manual que Calidad): el módulo queda armado (`armado_registro`, tipo `NORMAL`, «Pedido» en pantalla). **No bloquea** ni cambia el estado de corte ni el de Calidad.
+- Otros tipos: `REPROCESO` (piezas del despiece del módulo, `armado_registro_pieza`), `RECLAMO` (`HT-<dígitos>`, módulos aparte en `armado_registro_modulo`, opcionalmente traídos de un pedido de recorte de TeoWin) y `OTRO` (horas y observación). Reprocesos y reclamos no suman a los armados del día.
+- Clasificación por columna del parte (`tipo_armado`) y cajones del módulo: `diseño.md` §24.3–24.4 (lógica pura con test en `src/modules/armado/`).
+- Permiso `armado.controlar` (admin, técnica, fábrica); carga solo el operario de una estación activa con `armado`, y admin en todas. Indicadores con `calidad.indicadores`. Historial 24 h: `GET /api/armado/mis-registros`.
+- Al previsualizar una orden se avisa de los módulos cuya partida dice otra cantidad de cajones que el despiece; no bloquea y, sin elegir, vale el despiece (`diseño.md` §24.4).
+- Migración `20261215120000_armado` (aditiva, con `down.sql`). Contrato completo de `/api/armado`: `diseño.md` §24.8.
+
 ## Documentación de la API
 
 Todas las respuestas tienen esta forma:

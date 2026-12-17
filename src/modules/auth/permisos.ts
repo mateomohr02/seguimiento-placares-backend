@@ -15,6 +15,8 @@ export const PERMISOS = {
   PLANILLAS_CONFIGURAR: "planillas.configurar",
   /** Completar el parte diario de Fin de línea de Calidad (diseño.md §23). */
   CALIDAD_CONTROLAR: "calidad.controlar",
+  /** Completar el parte diario de Armado (diseño.md §24). */
+  ARMADO_CONTROLAR: "armado.controlar",
   /** Ver los indicadores de Calidad. */
   CALIDAD_INDICADORES: "calidad.indicadores",
   /** Ver los importes de la partida de un módulo (variantes, precio, total): solo gestión. */
