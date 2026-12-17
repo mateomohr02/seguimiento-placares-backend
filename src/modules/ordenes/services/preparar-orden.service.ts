@@ -13,6 +13,7 @@ import { agruparDespiece, type DespieceGrupo } from "../../sync/agrupar-despiece
 import { lineaDeModulo } from "../../sync/linea-producto";
 import { normalizarTexto } from "../../sync/partida";
 import { coincide, termoDePartida } from "../../sync/termolaminado";
+import { cajonesCoinciden, cajonesPartidaDe } from "../../armado/resolver-cajones";
 import type { LineaProducto } from "@prisma/client";
 
 export interface ModuloPreparado {
@@ -26,7 +27,14 @@ export interface ModuloPreparado {
   termo_despiece: number;
   /** Piezas termolaminadas que nombra el texto de la partida (× unidades de la partida). */
   termo_partida: number;
+  /** Cajones según el despiece: piezas PIC (cocinas) y PCP (placares), una fila = un cajón (diseño.md §24.4). */
+  cajones_despiece: number;
+  /** Cajones que dice el título de la partida (× unidades); null si no dice ningún número. */
+  cajones_partida: number | null;
 }
+
+/** Artículos del despiece que son el piso de un cajón. */
+export const ARTICULOS_CAJON = ["PIC", "PCP"];
 
 /**
  * Módulo cuya partida nombra piezas termolaminadas pero que no tiene piezas de corte. No se carga como módulo del
@@ -132,6 +140,9 @@ export async function prepararOrden(codigoOrdenFabricacion: number, { aceptarCar
       const termo_despiece = grupos.reduce((n, g) => n + (g.se_termolamina ? g.idUnicos.length : 0), 0);
       const termo_partida = partida ? termoDePartida(normalizarTexto(partida.descripcion_partida), partida.uds ?? 1) : 0;
 
+      const cajones_despiece = grupos.reduce((n, g) => n + (ARTICULOS_CAJON.includes(g.articulo.trim().toUpperCase()) ? g.idUnicos.length : 0), 0);
+      const cajones_partida = partida ? cajonesPartidaDe(normalizarTexto(partida.descripcion_partida), partida.uds ?? 1) : null;
+
       return {
         pedido: codigoPedido,
         modulo_id: moduloId,
@@ -141,6 +152,8 @@ export async function prepararOrden(codigoOrdenFabricacion: number, { aceptarCar
         partida,
         termo_despiece,
         termo_partida,
+        cajones_despiece,
+        cajones_partida,
       };
     });
 
@@ -176,6 +189,12 @@ export interface ModuloPreviewDTO {
   termo_despiece: number;
   termo_partida: number;
   coincide: boolean;
+  /** Cajones del despiece, número que dice la partida (null si no dice) y si coinciden (true si la partida no dice número). Diseño.md §24.4. */
+  cajones_despiece: number;
+  cajones_partida: number | null;
+  cajones_coincide: boolean;
+  /** Descripción completa de la partida (puede aclarar los cajones en una observación). */
+  partida_texto: string | null;
   /** Artículo oculto en 3D en TeoWin: no se despieza ni se corta. */
   oculto_3d: boolean;
 }
@@ -218,6 +237,8 @@ export interface OrdenPreviewDTO {
   descripcion: string;
   /** true si algún módulo tiene diferencia entre despiece y partida (hay que resolverlo para cargar la orden). */
   hayDiferencias: boolean;
+  /** true si algún módulo tiene diferencia de cajones entre despiece y partida (aviso; no bloquea la carga). */
+  hay_diferencias_cajones: boolean;
   pedidos: PedidoPreviewDTO[];
   /** Módulos ocultos en 3D de toda la orden (también de pedidos sin piezas de corte), ordenados por pedido y módulo. */
   modulos_ocultos_3d: ModuloOculto3DDTO[];
@@ -243,6 +264,10 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
         termo_despiece: m.termo_despiece,
         termo_partida: m.termo_partida,
         coincide: coincide(m),
+        cajones_despiece: m.cajones_despiece,
+        cajones_partida: m.cajones_partida,
+        cajones_coincide: cajonesCoinciden(m.cajones_despiece, m.cajones_partida),
+        partida_texto: m.partida ? normalizarTexto(m.partida.descripcion_partida) || null : null,
         oculto_3d: ocultos.has(clave(m.pedido, m.modulo_id)),
       }),
     );
@@ -266,6 +291,7 @@ export function toOrdenPreviewDTO(o: OrdenPreparada): OrdenPreviewDTO {
     numeroOrdenCustom: o.cabecera.numeroOrdenCustom,
     descripcion: o.cabecera.descripcion,
     hayDiferencias: pedidos.some((p) => !p.coincide),
+    hay_diferencias_cajones: pedidos.some((p) => p.modulos.some((m) => !m.cajones_coincide)),
     pedidos,
     modulos_ocultos_3d,
   };

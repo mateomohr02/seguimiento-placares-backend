@@ -13,7 +13,7 @@ export const previsualizarOrdenController = catchAsync(async (req, res) => {
 
 // POST /ordenes: carga la orden. Si algún módulo con diferencia no trae resolución, 422 y no se escribe nada.
 export const createOrdenController = catchAsync(async (req, res) => {
-  const { codigoOrdenFabricacion, resoluciones } = req.body as CargarOrdenSchemaType;
-  const orden = await syncOrdenFromTeowin(codigoOrdenFabricacion, resoluciones, req.usuario?.nombre_completo ?? "");
+  const { codigoOrdenFabricacion, resoluciones, resoluciones_cajones } = req.body as CargarOrdenSchemaType;
+  const orden = await syncOrdenFromTeowin(codigoOrdenFabricacion, resoluciones, req.usuario?.nombre_completo ?? "", resoluciones_cajones);
   return sendResponse(res, 201, toOrdenResponseDTO(orden));
 });

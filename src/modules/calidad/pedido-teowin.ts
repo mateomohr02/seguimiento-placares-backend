@@ -28,6 +28,8 @@ export interface FilaPedidoTeowin {
   titulo_partida: string | null;
   cantidad: number | null;
   capitulo: string | null;
+  /** Catálogo de la fila raíz (3 cocinas, 4 placares): lo usa Armado para clasificar. */
+  id_catalogo?: number | null;
 }
 
 export function mapearModulo(r: FilaPedidoTeowin) {
@@ -47,8 +49,9 @@ export function mapearModulo(r: FilaPedidoTeowin) {
 }
 
 // Misma lógica de partida y capítulo que sync/teowin-orden.queries.ts (fetchPartidasDeOrden), filtrando por presupuesto.
-const SQL_MODULOS = `SELECT
+export const SQL_MODULOS = `SELECT
     d.idEscena AS id_escena,
+    d.idCatalogo AS id_catalogo,
     l.cantidad AS cantidad,
     CAST(l.descripcion AS varchar(max))   AS descripcion_partida,
     CAST(l.descripcion3D AS varchar(200)) AS titulo_partida,
