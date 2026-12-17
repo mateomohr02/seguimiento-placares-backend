@@ -5,8 +5,8 @@ import { clasificarArmado, subtipoDe } from "./clasificar-armado";
 const c = (l: "COCINAS" | "PLACARES" | null, cap: string | null, d: string) => clasificarArmado(l, cap, d).tipo_armado;
 
 test("cocinas: por descripción y por capítulo", () => {
-  assert.equal(c("COCINAS", "MÓDULOS BAJOS", "BAJO CAJONERO CIRO TANDEMBOX 2 CAJONES CON CAJÓN INTERNO"), "CAJONERA");
-  assert.equal(c("COCINAS", "MÓDULOS BAJOS", "Bajo cajonera ciro 3 cajones"), "CAJONERA");
+  assert.equal(c("COCINAS", "MÓDULOS BAJOS", "BAJO CAJONERO CIRO TANDEMBOX 2 CAJONES CON CAJÓN INTERNO"), "BAJO");
+  assert.equal(c("COCINAS", "MÓDULOS BAJOS", "Bajo cajonera ciro 3 cajones"), "BAJO");
   assert.equal(c("COCINAS", "MÓDULOS BAJOS", "ALACENA PARA CAMPANA"), "ALACENA");
   assert.equal(c("COCINAS", "MÓDULOS ALTOS", "ALACENA 2 PUERTAS"), "ALACENA");
   assert.equal(c("COCINAS", "MÓDULOS ALTOS", "REPISA 1200"), "ALACENA");
@@ -31,7 +31,7 @@ test("placares: cajonera, módulo especial y el resto es Otro", () => {
 });
 
 test("sin línea conocida se prueban las reglas de cocinas y de placares", () => {
-  assert.equal(c(null, null, "BAJO CAJONERO URBAN 3 CAJONES"), "CAJONERA");
+  assert.equal(c(null, null, "BAJO CAJONERO URBAN 3 CAJONES"), "BAJO");
   assert.equal(c(null, null, "CAJONERA MEDIA 3 CAJONES"), "CAJONERA_PLACARD");
   assert.equal(c(null, null, "PLACARD"), "OTRO");
 });

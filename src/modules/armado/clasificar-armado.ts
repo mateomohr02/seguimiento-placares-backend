@@ -8,7 +8,7 @@ const norm = (s: string | null | undefined) => (s ?? "").normalize("NFD").replac
 
 function cocina(d: string, cap: string): TipoArmado {
   if (d.startsWith("ESPECIAL") || d.startsWith("MODULO PARA FABRICACI")) return "ESPECIAL";
-  if (d.startsWith("BAJO CAJONER")) return "CAJONERA"; // la partida real a veces dice «cajonera»
+  if (d.startsWith("BAJO CAJONER")) return "BAJO"; // el bajo cajonero de cocina es un bajo: las cajoneras son solo de placares (decisión del usuario, 2026-12-17)
   if (d.startsWith("ALACENA")) return "ALACENA"; // también la alacena para campana, que está en MÓDULOS BAJOS
   if (cap.includes("ALTOS")) return "ALACENA";
   if (cap.includes("BAJOS")) return "BAJO";
