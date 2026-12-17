@@ -1,5 +1,5 @@
 import type { Modulo, ModuloPartida } from "@prisma/client";
-import type { CalidadModuloDTO, ModuloResponseDTO, PartidaResponseDTO } from "../dtos/modulo-response.dto";
+import type { ArmadoModuloDTO, CalidadModuloDTO, ModuloResponseDTO, PartidaResponseDTO } from "../dtos/modulo-response.dto";
 
 function toPartidaDTO(p: ModuloPartida, verPrecios: boolean): PartidaResponseDTO {
   return {
@@ -20,6 +20,7 @@ export function toModuloResponseDTO(
   modulo: Modulo & { despieceTipos: { id: string }[]; partida: ModuloPartida | null },
   verPrecios: boolean,
   calidad?: CalidadModuloDTO | null,
+  armado?: ArmadoModuloDTO | null,
 ): ModuloResponseDTO {
   return {
     id: modulo.id,
@@ -36,5 +37,6 @@ export function toModuloResponseDTO(
     termo_resuelto_en: modulo.termo_resuelto_en ? modulo.termo_resuelto_en.toISOString() : null,
     partida: modulo.partida ? toPartidaDTO(modulo.partida, verPrecios) : null,
     ...(calidad !== undefined ? { calidad } : {}),
+    ...(armado !== undefined ? { armado } : {}),
   };
 }

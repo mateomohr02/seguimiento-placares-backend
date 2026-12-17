@@ -13,6 +13,8 @@ const mod = (modulo_id: number, termo_despiece: number, termo_partida: number): 
   partida: undefined,
   termo_despiece,
   termo_partida,
+  cajones_despiece: 0,
+  cajones_partida: null,
 });
 const sinPiezas = (modulo_id: number, termo_partida: number): ModuloSinPiezas => ({ pedido: "P-1", modulo_id, descripcion: `S${modulo_id}`, termo_despiece: 0, termo_partida });
 const res = (...r: ResolucionTermo[]) => new Map(r.map((x) => [`${x.pedido}|${x.modulo_id}`, x]));

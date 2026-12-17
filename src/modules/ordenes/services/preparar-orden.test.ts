@@ -13,6 +13,8 @@ const modulo = (modulo_id: number, termo_despiece: number, termo_partida: number
   partida: undefined,
   termo_despiece,
   termo_partida,
+  cajones_despiece: 3,
+  cajones_partida: null,
 });
 
 const orden = (sinPiezas: number[], ocultos_3d: TeowinModuloOculto3D[] = []): OrdenPreparada => ({
@@ -111,4 +113,19 @@ test("sin ocultos: lista vacía", () => {
   assert.deepEqual(dto.modulos_ocultos_3d, []);
   const p = dto.pedidos[0];
   assert.ok([...p.modulos, ...p.modulos_sin_piezas].every((m) => m.oculto_3d === false));
+});
+
+test("previsualizar: cajones del despiece contra el número de la partida (diseño.md §24.4)", () => {
+  const o = orden([]);
+  o.pedidos[0].modulos = [
+    { ...modulo(1, 0, 0), cajones_despiece: 3, cajones_partida: 3 },
+    { ...modulo(2, 0, 0), cajones_despiece: 2, cajones_partida: 3 },
+    { ...modulo(3, 0, 0), cajones_despiece: 2, cajones_partida: null },
+  ];
+  const dto = toOrdenPreviewDTO(o);
+  assert.deepEqual(dto.pedidos[0].modulos.map((m) => [m.cajones_despiece, m.cajones_partida, m.cajones_coincide, m.partida_texto]), [[3, 3, true, null], [2, 3, false, null], [2, null, true, null]]);
+  assert.equal(dto.hay_diferencias_cajones, true);
+  assert.equal(dto.hayDiferencias, false); // el aviso de cajones no toca el del termolaminado
+  o.pedidos[0].modulos = o.pedidos[0].modulos.slice(0, 1);
+  assert.equal(toOrdenPreviewDTO(o).hay_diferencias_cajones, false);
 });

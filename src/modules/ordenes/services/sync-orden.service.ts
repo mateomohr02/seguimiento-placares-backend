@@ -2,6 +2,7 @@ import { prisma } from "../../../config/prisma";
 import { AppError } from "../../../utils/AppError";
 import { partidaDesdeRow } from "../../sync/partida";
 import { claveModulo, resolverModuloTermo, type ResolucionTermo, type TermoResuelto } from "../../sync/termolaminado";
+import { resolverCajones, type CajonesResueltos, type ResolucionCajones } from "../../armado/resolver-cajones";
 import { prepararOrden } from "./preparar-orden.service";
 
 export interface ModuloPendienteDTO {
@@ -27,6 +28,7 @@ export async function syncOrdenFromTeowin(
   codigoOrdenFabricacion: number,
   resoluciones: ResolucionTermo[] = [],
   usuario: string,
+  resolucionesCajones: ResolucionCajones[] = [],
 ) {
   const preparada = await prepararOrden(codigoOrdenFabricacion);
   const { cabecera } = preparada;
@@ -43,6 +45,27 @@ export async function syncOrdenFromTeowin(
   );
   for (const [k, r] of porClave) {
     if (!conocidos.has(k)) throw new AppError(`El módulo ${r.modulo_id} del pedido ${r.pedido} no pertenece a la orden.`, 400);
+  }
+
+  // Cajones (diseño.md §24.4): no bloquea; lo que no se eligió vale el despiece.
+  const cajonesPorClave = new Map<string, ResolucionCajones>();
+  for (const r of resolucionesCajones) {
+    const k = claveModulo(r.pedido, r.modulo_id);
+    if (cajonesPorClave.has(k)) throw new AppError(`Hay dos resoluciones de cajones para el módulo ${r.modulo_id} del pedido ${r.pedido}.`, 400);
+    cajonesPorClave.set(k, r);
+  }
+  const conCajones = new Map<string, CajonesResueltos>();
+  for (const m of preparada.pedidos.flatMap((p) => p.modulos)) {
+    const k = claveModulo(m.pedido, m.modulo_id);
+    try {
+      conCajones.set(k, resolverCajones(m.cajones_despiece, m.cajones_partida, cajonesPorClave.get(k)));
+    } catch (err) {
+      throw new AppError(err instanceof Error ? err.message : "Resolución de cajones inválida.", 400);
+    }
+  }
+  const modulosConPiezas = new Set(preparada.pedidos.flatMap((p) => p.modulos.map((m) => claveModulo(m.pedido, m.modulo_id))));
+  for (const [k, r] of cajonesPorClave) {
+    if (!modulosConPiezas.has(k)) throw new AppError(`El módulo ${r.modulo_id} del pedido ${r.pedido} no pertenece a la orden (cajones).`, 400);
   }
 
   const resueltos = new Map<string, TermoResuelto>();
@@ -121,6 +144,7 @@ export async function syncOrdenFromTeowin(
 
       for (const m of p.modulos) {
         const termo = resueltos.get(claveModulo(m.pedido, m.modulo_id))!;
+        const cajones = conCajones.get(claveModulo(m.pedido, m.modulo_id))!;
         const modulo = await tx.modulo.create({
           data: {
             pedido_id: pedido.id,
@@ -134,6 +158,12 @@ export async function syncOrdenFromTeowin(
             termo_origen: termo.origen,
             termo_resuelto_por: termo.resuelto ? usuario : null,
             termo_resuelto_en: termo.resuelto ? ahora : null,
+            cajones_despiece: m.cajones_despiece,
+            cajones_partida: m.cajones_partida,
+            cajones_cantidad: cajones.cantidad,
+            cajones_origen: cajones.origen,
+            cajones_resuelto_por: cajones.resuelto ? usuario : null,
+            cajones_resuelto_en: cajones.resuelto ? ahora : null,
           },
         });
 

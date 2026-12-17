@@ -97,6 +97,7 @@ model Pedido {
   planificacionItems PlanificacionItem[]
   calidadControles   CalidadControl[]
   calidadTerminados  CalidadPedidoTerminado[]
+  armadoRegistros    ArmadoRegistro[]
 
   @@map("pedido")
 }
@@ -120,11 +121,21 @@ model Modulo {
   termo_resuelto_por String?
   termo_resuelto_en  DateTime?
 
+  // Cajones (diseño.md §24.4): piezas PIC/PCP del despiece y número que dice la partida, y el valor resuelto al cargar la orden.
+  // NULL en las órdenes cargadas antes de esta función. cajones_origen: COINCIDE | DESPIECE | PARTIDA | MANUAL.
+  cajones_despiece     Int?
+  cajones_partida      Int?
+  cajones_cantidad     Int?
+  cajones_origen       String?
+  cajones_resuelto_por String?
+  cajones_resuelto_en  DateTime?
+
   pedido           Pedido           @relation(fields: [pedido_id], references: [id])
   despieceTipos    DespieceTipo[]
   planos           PlanoPedido[]
   partida          ModuloPartida?
   calidadControles CalidadControl[]
+  armadoRegistros  ArmadoRegistro[]
 
   @@map("modulo")
 }
@@ -193,8 +204,9 @@ model DespieceTipo {
   creado_en      DateTime           @default(now())
   eliminado_en   DateTime?
 
-  modulo        Modulo        @relation(fields: [modulo_id], references: [id])
+  modulo        Modulo                 @relation(fields: [modulo_id], references: [id])
   piezasFisicas PiezaFisica[]
+  armadoPiezas  ArmadoRegistroPieza[]
 
   @@map("despiece_tipo")
 }
@@ -417,6 +429,10 @@ model Usuario {
   calidadTerminadosAnulados  CalidadPedidoTerminado[]   @relation("CalidadTerminadoAnuladoPor")
   calidadPartesCreados       CalidadParte[]
   calidadReclamosCreados     CalidadReclamo[]
+  armadoOperario             ArmadoParteOperario[]
+  armadoPartesCreados        ArmadoParte[]
+  armadoRegistrosCreados     ArmadoRegistro[]           @relation("ArmadoRegistroCreadoPor")
+  armadoRegistrosCancelados  ArmadoRegistro[]           @relation("ArmadoRegistroCanceladoPor")
 
   @@index([rol_id])
   @@map("usuario")
@@ -700,12 +716,15 @@ model EstacionTrabajo {
   calidad                 Boolean                 @default(false)
   // La estación carga los reclamos de Calidad (diseño.md §23.11).
   reclamos                Boolean                 @default(false)
+  // La estación completa el parte diario de Armado (diseño.md §24).
+  armado                  Boolean                 @default(false)
 
   estado              EstadoProduccion?         @relation(fields: [estado_id], references: [id], onDelete: Restrict)
   planillas           EstacionTrabajoPlanilla[]
   usuarios            UsuarioEstacionTrabajo[]
   planillasProduccion PlanillaProduccion[]
   calidadPartes       CalidadParte[]
+  armadoPartes        ArmadoParte[]
 
   @@index([estado_id])
   @@map("estacion_trabajo")
@@ -1016,4 +1035,138 @@ model CalidadReclamoModulo {
 
   @@index([reclamo_id])
   @@map("calidad_reclamo_modulo")
+}
+
+// ---- Armado (diseño.md §24). Aditivo; no toca las tablas de Calidad. Índice único parcial (solo en la migración SQL):
+//   armado_registro (pedido_codigo, id_escena) WHERE tipo = 'NORMAL' AND cancelado_en IS NULL
+
+enum ArmadoTipoRegistro {
+  NORMAL
+  REPROCESO
+  RECLAMO
+  OTRO
+}
+
+// Columna del parte (clasificación del módulo al escanear, diseño.md §24.3).
+enum TipoArmado {
+  ALACENA
+  BAJO
+  COLUMNA
+  ESPECIAL
+  CAJONERA
+  CAJONERA_PLACARD
+  OTRO
+}
+
+model ArmadoParte {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  estacion_trabajo_id String   @db.Uuid
+  fecha               DateTime @db.Date
+  observaciones       String?
+  creado_por          String   @db.Uuid
+  creado_en           DateTime @default(now())
+  actualizado_en      DateTime @default(now())
+
+  estacion  EstacionTrabajo        @relation(fields: [estacion_trabajo_id], references: [id], onDelete: Restrict)
+  creador   Usuario                @relation(fields: [creado_por], references: [id])
+  operarios ArmadoParteOperario[]
+  registros ArmadoRegistro[]
+
+  @@unique([estacion_trabajo_id, fecha])
+  @@index([fecha])
+  @@map("armado_parte")
+}
+
+model ArmadoParteOperario {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id   String  @db.Uuid
+  usuario_id String? @db.Uuid
+  nombre     String
+  bloqueado  Boolean @default(false)
+  orden      Int     @default(0)
+
+  parte   ArmadoParte @relation(fields: [parte_id], references: [id], onDelete: Cascade)
+  usuario Usuario?    @relation(fields: [usuario_id], references: [id], onDelete: SetNull)
+
+  @@unique([parte_id, usuario_id])
+  @@index([usuario_id])
+  @@map("armado_parte_operario")
+}
+
+model ArmadoRegistro {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parte_id           String             @db.Uuid
+  tipo               ArmadoTipoRegistro
+  pedido_codigo      String?
+  id_escena          Int?
+  pedido_id          String?            @db.Uuid
+  modulo_id          String?            @db.Uuid
+  en_app             Boolean            @default(false)
+  origen             CalidadOrigen?
+  cliente            String?
+  descripcion        String?
+  catalogo           LineaProducto?
+  modelo             String?
+  terminacion        String?
+  tipo_armado        TipoArmado?
+  subtipo            String?
+  cajones            Int?
+  codigo_reclamo     String?
+  pedido_recorte     String?
+  hora_inicio        DateTime?
+  hora_fin           DateTime?
+  observaciones      String?
+  creado_en          DateTime           @default(now())
+  creado_por         String             @db.Uuid
+  cancelado_en       DateTime?
+  cancelado_por      String?            @db.Uuid
+  motivo_cancelacion String?
+
+  parte      ArmadoParte            @relation(fields: [parte_id], references: [id], onDelete: Restrict)
+  pedido     Pedido?                @relation(fields: [pedido_id], references: [id], onDelete: SetNull)
+  modulo     Modulo?                @relation(fields: [modulo_id], references: [id], onDelete: SetNull)
+  creador    Usuario                @relation("ArmadoRegistroCreadoPor", fields: [creado_por], references: [id])
+  cancelador Usuario?               @relation("ArmadoRegistroCanceladoPor", fields: [cancelado_por], references: [id])
+  piezas     ArmadoRegistroPieza[]
+  modulos    ArmadoRegistroModulo[]
+
+  @@index([parte_id])
+  @@index([pedido_codigo])
+  @@index([creado_en])
+  @@map("armado_registro")
+}
+
+// Reproceso: piezas defectuosas (foto del despiece al registrar).
+model ArmadoRegistroPieza {
+  id               String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  registro_id      String  @db.Uuid
+  despiece_tipo_id String? @db.Uuid
+  cantidad         Int
+  descripcion      String?
+  articulo         String
+  medida1          Decimal
+  medida2          Decimal
+
+  registro     ArmadoRegistro @relation(fields: [registro_id], references: [id], onDelete: Cascade)
+  despieceTipo DespieceTipo?  @relation(fields: [despiece_tipo_id], references: [id], onDelete: SetNull)
+
+  @@index([registro_id])
+  @@map("armado_registro_pieza")
+}
+
+// Reclamo: módulos reclamados.
+model ArmadoRegistroModulo {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  registro_id String     @db.Uuid
+  cantidad    Int
+  tipo_armado TipoArmado
+  id_escena   Int?
+  descripcion String?
+  cajones     Int?
+  orden       Int        @default(0)
+
+  registro ArmadoRegistro @relation(fields: [registro_id], references: [id], onDelete: Cascade)
+
+  @@index([registro_id])
+  @@map("armado_registro_modulo")
 }

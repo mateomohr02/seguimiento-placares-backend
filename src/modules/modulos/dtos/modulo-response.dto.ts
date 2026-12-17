@@ -24,6 +24,12 @@ export interface CalidadModuloDTO {
   color: string | null;
 }
 
+/** Módulo armado (Armado Normal vigente): el estado de la estación que lo armó; sin estado asignado, «Armado» (diseño.md §24.8). */
+export interface ArmadoModuloDTO {
+  estado: string;
+  color: string | null;
+}
+
 export interface ModuloResponseDTO {
   id: string;
   idEscena: number;
@@ -46,4 +52,6 @@ export interface ModuloResponseDTO {
   partida: PartidaResponseDTO | null;
   /** Control de calidad vigente (null = sin controlar). Solo está en las respuestas de la API de módulos, no en las del MCP. */
   calidad?: CalidadModuloDTO | null;
+  /** Armado vigente (null = sin armar). Igual que `calidad`: solo en la API de módulos. El frontend muestra calidad ?? armado ?? estado de corte. */
+  armado?: ArmadoModuloDTO | null;
 }
