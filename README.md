@@ -472,7 +472,7 @@ Todo `/api/*` exige sesión salvo `GET /api/health` y `POST /api/auth/login`. Ca
 
 La planificación semanal no tiene permiso propio: usa `documentacion.ver` (ver; fábrica solo las planificaciones asignadas a sus estaciones activas) y `documentacion.gestionar` (cargar, editar, quitar, reordenar e importar filas; regla 13). Reordenar la cartera de órdenes usa `ordenes.gestionar`. Ojo: hoy **todo usuario `fabrica`** recibe `planillas.completar` (no hay un rol solo de Termolaminado).
 
-Cada usuario es **una persona** (los `fabrica` son operarios); las estaciones de trabajo (`cortadora1`, `termolaminado1`, …) son una entidad aparte sin login (regla 12). `gerencia` queda previsto para un panel de información futuro. Ver `diseño.md` §12 y §17 para los motivos.
+Cada usuario es **una persona** (los `fabrica` son operarios); las estaciones de trabajo (`cortadora1`, `termolaminado1`, …) son una entidad aparte sin login (regla 12). `gerencia` es de solo lectura; su barra propia (Indicadores primero, «Estaciones de trabajo» con los registros) es solo del frontend, sin permisos nuevos (`diseño.md` §25). Ver `diseño.md` §12 y §17 para los motivos.
 
 #### Alta de usuarios
 
