@@ -1,7 +1,7 @@
 // El alta normal de usuarios es desde la app (técnica, /api/usuarios). Esto queda para emergencias (ej. el primer
 // admin de una base nueva): genera el INSERT para dar de alta un usuario a mano (diseño.md §12; apellido queda '').
 //   npm run usuario:sql -- "<nombre>" <rol> <pin>
-// Pegar el resultado en psql / pgAdmin / Prisma Studio. Roles: admin, tecnica, fabrica, gerencia.
+// Pegar el resultado en psql / pgAdmin / Prisma Studio. Roles: admin, tecnica, fabrica, encargado, gerencia.
 import { PIN_REGEX } from "../src/modules/auth/pin";
 
 const [nombre, rol, pin] = process.argv.slice(2);
