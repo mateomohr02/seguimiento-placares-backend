@@ -13,6 +13,9 @@ const envSchema = z.object({
   // escucha en todas las interfaces (como hasta ahora).
   HOST: optionalString(),
   DATABASE_URL: z.string().min(1),
+  // URL de Postgres del rol de solo lectura `neostone_mcp` (lo crea un superusuario aparte). Con ella el MCP
+  // habilita `esquema_base` y `consultar_sql`; sin ella esas herramientas avisan que no están configuradas.
+  MCP_DATABASE_URL: optionalString(),
   // Credenciales de TeoWin (SQL Server) — opcionales a nivel de parseo para no
   // bloquear el resto de la app (listado de órdenes propias, frontend) mientras
   // no estén provistas. teowin.ts valida su presencia recién al conectar,

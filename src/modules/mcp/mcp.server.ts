@@ -2,7 +2,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ZodError } from "zod";
 import { AppError } from "../../utils/AppError";
-import { PERMISOS } from "../auth/permisos";
 import type { ContextoMcp, HerramientaMcp } from "./herramienta";
 import { HERRAMIENTAS } from "./herramientas";
 import { conTimeout, limitadorLlamadas, MSG_RATE_LIMIT, verificarTamanoRespuesta, type LimitadorVentana } from "./limites";
@@ -14,9 +13,9 @@ import { registrarLlamada, type LlamadaRegistrada } from "./registro";
 const NOMBRE_SERVIDOR = "seguimiento-productivo";
 const VERSION_SERVIDOR = "1.0.0";
 
-/** Herramientas que puede usar quien tiene `permisos`: todos los permisos de la herramienta y, si escribe, `mcp.cargar`. */
-export function herramientasPermitidas<H extends Pick<HerramientaMcp, "permisos" | "escribe">>(catalogo: readonly H[], permisos: readonly string[]): H[] {
-  return catalogo.filter((h) => h.permisos.every((p) => permisos.includes(p)) && (!h.escribe || permisos.includes(PERMISOS.MCP_CARGAR)));
+/** Herramientas que puede usar quien tiene `permisos`: todos los permisos de la herramienta (el MCP es solo de lectura). */
+export function herramientasPermitidas<H extends Pick<HerramientaMcp, "permisos">>(catalogo: readonly H[], permisos: readonly string[]): H[] {
+  return catalogo.filter((h) => h.permisos.every((p) => permisos.includes(p)));
 }
 
 const error = (mensaje: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: mensaje }] });
@@ -79,7 +78,7 @@ export function crearServidorMcp(ctx: ContextoMcp, catalogo: readonly Herramient
         title: h.titulo,
         description: h.descripcion,
         inputSchema: h.entrada,
-        annotations: { readOnlyHint: !h.escribe, destructiveHint: false, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
       ejecutarHerramienta(h, ctx),
     );

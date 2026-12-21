@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { z } from "zod";
 import { AppError } from "../../utils/AppError";
 import { LimitadorVentana, MAX_RESPUESTA_BYTES, MSG_RATE_LIMIT, conTimeout, verificarTamanoRespuesta } from "./limites";
+import { HERRAMIENTAS } from "./herramientas";
 import { ejecutarHerramienta as ejecutarReal, herramientasPermitidas, textoDeRespuesta } from "./mcp.server";
 import { hayQuePurgar, recortarArgumentos } from "./registro";
 import {
@@ -129,45 +130,39 @@ test("hayQuePurgar: como mucho una vez por hora", () => {
 
 // ---- Filtro de herramientas por permisos ----
 
-const fake = (nombre: string, permisos: string[], escribe: boolean, ejecutar?: HerramientaMcp["ejecutar"]): HerramientaMcp =>
+const fake = (nombre: string, permisos: string[], ejecutar?: HerramientaMcp["ejecutar"]): HerramientaMcp =>
   ({
     nombre,
     titulo: nombre,
     descripcion: nombre,
     permisos,
-    escribe,
     entrada: { x: z.string().optional() },
     ejecutar: ejecutar ?? (async () => ({ datos: { ok: true } })),
   }) as HerramientaMcp;
 
 const catalogo = [
-  fake("lee_libre", [], false),
-  fake("lee_precios", ["modulos.precios"], false),
-  fake("lee_indicadores", ["planillas.indicadores"], false),
-  fake("carga", [], true),
-  fake("carga_con_permiso", ["documentacion.gestionar"], true),
+  fake("lee_libre", []),
+  fake("lee_precios", ["modulos.precios"]),
+  fake("lee_indicadores", ["planillas.indicadores"]),
 ];
 const nombres = (hs: HerramientaMcp[]) => hs.map((h) => h.nombre);
 
-test("herramientasPermitidas: solo lectura para quien no tiene mcp.cargar", () => {
+test("herramientasPermitidas: filtra solo por los permisos de cada herramienta", () => {
   assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar"])), ["lee_libre"]);
   assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar", "modulos.precios", "planillas.indicadores"])), [
     "lee_libre",
     "lee_precios",
     "lee_indicadores",
   ]);
+  assert.deepEqual(nombres(herramientasPermitidas(catalogo, [])), ["lee_libre"]);
 });
 
-test("herramientasPermitidas: las de carga exigen mcp.cargar además de sus permisos", () => {
-  assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar", "mcp.cargar"])), ["lee_libre", "carga"]);
-  assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar", "mcp.cargar", "documentacion.gestionar"])), [
-    "lee_libre",
-    "carga",
-    "carga_con_permiso",
-  ]);
-  // Tener el permiso de la herramienta sin mcp.cargar no alcanza.
-  assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar", "documentacion.gestionar"])), ["lee_libre"]);
-  assert.deepEqual(nombres(herramientasPermitidas(catalogo, [])), ["lee_libre"]); // sin permisos, solo las libres de lectura
+test("el catálogo es solo de lectura: sin herramientas de carga", () => {
+  const prohibidas = ["cargar_orden", "previsualizar_orden", "preparar_subida"];
+  const nombresCatalogo = HERRAMIENTAS.map((h) => h.nombre);
+  for (const n of prohibidas) assert.ok(!nombresCatalogo.includes(n), `no debe existir ${n}`);
+  // Aunque el usuario tuviera un permiso de carga, no habilita nada extra.
+  assert.deepEqual(nombres(herramientasPermitidas(catalogo, ["mcp.usar", "mcp.cargar"])), ["lee_libre"]);
 });
 
 // ---- Ejecución de una herramienta ----
@@ -178,13 +173,13 @@ const ctx = (): ContextoMcp =>
   ({ usuario: { id: "u1", permisos: ["mcp.usar"] }, tokenId: "t-" + Math.random(), appUrl: "https://x" }) as unknown as ContextoMcp;
 
 test("ejecutarHerramienta: arma el texto con resumen + JSON, y los AppError salen como isError sin stack", async () => {
-  const ok = await ejecutarHerramienta(fake("a", [], false, async () => ({ texto: "Resumen", datos: { n: 1 } })), ctx())({});
+  const ok = await ejecutarHerramienta(fake("a", [], async () => ({ texto: "Resumen", datos: { n: 1 } })), ctx())({});
   assert.equal(ok.isError, undefined);
   assert.deepEqual(ok.content, [{ type: "text", text: 'Resumen\n\n{"n":1}' }]);
   assert.equal(textoDeRespuesta({ datos: [1] }), "[1]");
 
   const mal = await ejecutarHerramienta(
-    fake("b", [], false, async () => {
+    fake("b", [], async () => {
       throw new AppError("No existe esa orden.", 404);
     }),
     ctx(),
@@ -193,7 +188,7 @@ test("ejecutarHerramienta: arma el texto con resumen + JSON, y los AppError sale
   assert.deepEqual(mal.content, [{ type: "text", text: "No existe esa orden." }]);
 
   const raro = await ejecutarHerramienta(
-    fake("c", [], false, async () => {
+    fake("c", [], async () => {
       throw new Error("detalle interno con stack");
     }),
     ctx(),
@@ -205,7 +200,7 @@ test("ejecutarHerramienta: arma el texto con resumen + JSON, y los AppError sale
 test("ejecutarHerramienta: respeta el rate limit y el tope de respuesta", async () => {
   const limitador = new LimitadorVentana(2, 60_000);
   const c = ctx();
-  const h = fake("d", [], false);
+  const h = fake("d", []);
   const correr = ejecutarHerramienta(h, c, limitador);
   assert.equal((await correr({})).isError, undefined);
   assert.equal((await correr({})).isError, undefined);
@@ -213,7 +208,7 @@ test("ejecutarHerramienta: respeta el rate limit y el tope de respuesta", async 
   assert.equal(r.isError, true);
   assert.deepEqual(r.content, [{ type: "text", text: MSG_RATE_LIMIT }]);
 
-  const grande = await ejecutarHerramienta(fake("e", [], false, async () => ({ datos: "a".repeat(MAX_RESPUESTA_BYTES) })), ctx())({});
+  const grande = await ejecutarHerramienta(fake("e", [], async () => ({ datos: "a".repeat(MAX_RESPUESTA_BYTES) })), ctx())({});
   assert.equal(grande.isError, true);
   assert.match((grande.content[0] as { text: string }).text, /muy grande/);
 });

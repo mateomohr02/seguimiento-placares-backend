@@ -114,7 +114,6 @@ export const identificarAluminio = definirHerramienta({
     "Límite: solo ve los módulos cargados en la app (los que tienen piezas de corte); una línea de la partida sin piezas de corte no está. " +
     "Usá ESTA herramienta (no buscar_pedidos por texto) para cualquier pregunta sobre modulación de aluminio, vidrio marco aluminio o bajos aluminio.",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     ordenes: z.array(z.string()).max(MAX_REFS).optional().describe(`Números de orden (fabricación o custom) o ids. Máximo ${MAX_REFS}.`),
     pedidos: z.array(z.string()).max(MAX_REFS).optional().describe(`Códigos o ids de pedido. Máximo ${MAX_REFS}.`),

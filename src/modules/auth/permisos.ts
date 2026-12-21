@@ -23,8 +23,6 @@ export const PERMISOS = {
   MODULOS_PRECIOS: "modulos.precios",
   /** Usar el MCP con un token de API (consultas). */
   MCP_USAR: "mcp.usar",
-  /** Cargar datos por el MCP (órdenes, documentos, planos, escenas y hojas de corte): solo admin. */
-  MCP_CARGAR: "mcp.cargar",
   /** Crear, regenerar, extender, revocar y eliminar tokens de API del MCP: solo admin. */
   TOKENS_GESTIONAR: "tokens.gestionar",
 } as const;
