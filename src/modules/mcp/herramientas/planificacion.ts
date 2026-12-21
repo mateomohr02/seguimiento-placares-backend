@@ -70,7 +70,6 @@ export const planificacion = definirHerramienta({
     "Ves las mismas planificaciones que en pantalla (si no pasás `plantilla`, la primera que tu usuario ve). Solo sabe lo que técnica cargó: una semana vacía significa que no se cargó nada. " +
     "Ejemplos: «qué hay planificado en Calidad el jueves», «pedidos de Termolaminado de la semana que viene», «dónde está planificado el pedido 12345» (n_tw=12345 con un rango amplio).",
   permisos: [PERMISOS.DOCUMENTACION_VER],
-  escribe: false,
   entrada: {
     plantilla: z.enum(["TERMOLAMINADO", "CALIDAD"]).optional().describe("Planificación: TERMOLAMINADO o CALIDAD. Por defecto, la primera que tu usuario ve."),
     semana: z.string().optional().describe("Cualquier fecha AAAA-MM-DD de la semana a ver (se usa su lunes)."),

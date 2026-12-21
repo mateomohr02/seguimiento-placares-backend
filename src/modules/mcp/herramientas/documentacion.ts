@@ -53,7 +53,6 @@ export const faltantesDocumentacion = definirHerramienta({
     "No interpreta qué es obligatorio más allá de eso: informa presentes y ausentes (planos y escenas se informan pero no se marcan como faltantes). Nunca devuelve archivos, solo cantidades y links. " +
     "Solo sabe lo cargado en la app. Pasá `ordenes` y/o `pedidos`. Ejemplos: «¿qué le falta cargar a la orden 264703?», «¿el pedido 12345 tiene escena 3D y plano?».",
   permisos: [PERMISOS.PRODUCCION_VER, PERMISOS.DOCUMENTACION_VER],
-  escribe: false,
   entrada: {
     ordenes: z.array(z.string()).max(MAX_REFS).optional().describe(`Números de orden (fabricación o custom) o ids. Se revisan todos sus pedidos. Máximo ${MAX_REFS}.`),
     pedidos: z.array(z.string()).max(MAX_REFS).optional().describe(`Códigos o ids de pedido. Máximo ${MAX_REFS}.`),

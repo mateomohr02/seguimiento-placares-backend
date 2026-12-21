@@ -46,7 +46,6 @@ export const avanceTermolaminado = definirHerramienta({
     "Solo sabe lo cargado en la app: si el pedido no está cargado o no tiene piezas a termolaminar, se informa. Podés pasar los pedidos por código y/o una orden entera. " +
     "Ejemplo: «¿cuánto le falta lijar al pedido 12345?», «avance de termolaminado de la orden 264703».",
   permisos: [PERMISOS.PLANILLAS_VER],
-  escribe: false,
   entrada: {
     pedidos: z.array(z.string()).max(MAX_PEDIDOS_AVANCE).optional().describe(`Códigos de pedido (N° TW). Máximo ${MAX_PEDIDOS_AVANCE}.`),
     orden: z.string().optional().describe("Número o id de una orden: se incluyen todos sus pedidos."),
@@ -101,7 +100,6 @@ export const registrosPlanilla = definirHerramienta({
     "Aplica la misma visibilidad que la pantalla. Rango de fechas: últimos 90 días por defecto, máximo 400. Solo sabe lo que se cargó en las planillas. " +
     "Ejemplos: «qué se lijó ayer» (desde=hasta=ayer, planilla=LIJADO), «reprocesos de la última semana» (tipo_registro=REPROCESO), «registros del pedido 12345».",
   permisos: [PERMISOS.PLANILLAS_VER],
-  escribe: false,
   entrada: {
     ...entradaFechas,
     planilla: z.enum(ESTACIONES).optional().describe("Tipo de planilla: LIJADO, ENCOLADO o PVC."),
@@ -184,7 +182,6 @@ export const indicadoresPlanillas = definirHerramienta({
     "Período: últimos 90 días por defecto, máximo 400. Solo sabe lo cargado en las planillas. El detalle de pedidos viene paginado. " +
     "Ejemplos: «cuántas piezas por hora se encolaron este mes», «cuántos pedidos pasaron por todas las planillas en octubre».",
   permisos: [PERMISOS.PLANILLAS_INDICADORES],
-  escribe: false,
   entrada: {
     ...entradaFechas,
     ...entradaPaginacion,

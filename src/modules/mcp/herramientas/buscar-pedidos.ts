@@ -148,7 +148,6 @@ export const buscarPedidos = definirHerramienta({
     "Ejemplos: «pedidos en Reed Green» → color=REED GREEN; «cuántos pedidos de cocinas, placares y mixtos este mes» → agrupar_por=LINEA con desde/hasta. " +
     "Las MESADAS no están soportadas: la app no tiene un criterio para saber si un pedido lleva mesada; si te lo piden, decilo en vez de buscar por texto.",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     texto: z.string().optional().describe("Texto a buscar en la descripción o la partida de los módulos (ej. «CIRO»)."),
     textos: z.array(z.string()).max(MAX_TEXTOS).optional().describe(`Varios textos: el pedido debe tener TODOS (cada uno en algún módulo). Máximo ${MAX_TEXTOS}.`),

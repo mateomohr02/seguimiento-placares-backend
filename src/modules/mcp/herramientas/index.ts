@@ -5,8 +5,8 @@ import { faltantesDocumentacion } from "./documentacion";
 import { avanceTermolaminado, indicadoresPlanillas, registrosPlanilla } from "./planillas";
 import { planificacion } from "./planificacion";
 import { consumoPlacas } from "./placas";
-import { cargarOrden, prepararSubida, previsualizarOrdenHerramienta } from "./carga";
 import { identificarAluminio } from "./aluminio";
+import { consultarSql, esquemaBase } from "./sql";
 
 // Catálogo de herramientas del MCP (diseño.md §22). El servidor registra, por cada request, solo las que el usuario
 // del token puede usar (ver herramienta.ts). Agregar acá cada herramienta nueva.
@@ -24,7 +24,6 @@ export const HERRAMIENTAS: HerramientaMcp<any>[] = [
   indicadoresPlanillas,
   planificacion,
   consumoPlacas,
-  previsualizarOrdenHerramienta,
-  cargarOrden,
-  prepararSubida,
+  esquemaBase,
+  consultarSql,
 ];

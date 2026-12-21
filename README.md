@@ -13,7 +13,7 @@ API que sincroniza información de piezas de placares desde **TeoWin** (el ERP d
 3. [Estructura de carpetas](#estructura-de-carpetas)
 4. [Variables de entorno](#variables-de-entorno)
 5. [Cómo levantarlo](#cómo-levantarlo)
-   - [MCP (rama `feature/mcp`)](#mcp-rama-featuremcp)
+   - [MCP](#mcp)
    - [Flujo de ramas (git)](#flujo-de-ramas-git)
    - [Servidor de producción (SRVTEOWIN)](#servidor-de-producción-srvteowin)
 6. [Modelo de datos](#modelo-de-datos)
@@ -142,7 +142,8 @@ Copiá `.env.example` a `.env` y completá los valores. Nunca se sube `.env` al 
 | `TEOWIN_DB_TRUST_SERVER_CERTIFICATE` | Aceptar el certificado del servidor sin validarlo contra una CA pública | `true` |
 | `SESSION_SECRET` | **Obligatoria.** Clave que firma las sesiones. Mínimo 16 caracteres, aleatoria. Si se cambia, solo se cierran las sesiones abiertas | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `SESSION_HORAS` | Duración de la sesión en horas (por defecto `12`) | `12` |
-| `APP_URL_PUBLICA` | *(opcional)* URL pública de la app, sin barra final. El MCP la usa para armar los links a las pantallas y la URL de subida de archivos. Por defecto `https://192.168.3.143` | `https://192.168.3.143` |
+| `APP_URL_PUBLICA` | *(opcional)* URL pública de la app, sin barra final. El MCP la usa para armar los links a las pantallas. Por defecto `https://192.168.3.143` | `https://192.168.3.143` |
+| `MCP_DATABASE_URL` | *(opcional)* Conexión a la misma base con el usuario de solo lectura `neostone_mcp`. Habilita `consultar_sql` y `esquema_base` en el MCP; sin ella esas dos herramientas avisan que no están configuradas y el resto anda igual. Nunca poner acá el usuario de la app | `postgresql://neostone_mcp:<clave>@127.0.0.1:5432/Neostone?connection_limit=5` |
 
 **Importante sobre el usuario de TeoWin**: tiene que tener permisos acotados a `SELECT` únicamente (nunca `db_datawriter`, nunca `sa`). Ver [TeoWin: restricción de solo lectura](#teowin-restricción-de-solo-lectura) más abajo — hay un script listo para crear ese usuario.
 
@@ -208,19 +209,22 @@ Cada orden se carga ahora con la cantidad de piezas **a termolaminar por módulo
 - **Órdenes ya cargadas**: no se modifican. Sus módulos quedan con `termo_*` vacíos, sus tipos de pieza con `se_termolamina = false` y el pedido sin total: en las planillas no se puede elegir ese pedido en un registro «Pedido» hasta que se elimine y se vuelva a cargar la orden.
 - **Pruebas**: `npm test` (sin base ni TeoWin). Lo que lee TeoWin o la base (la consulta del despiece, el tope en SQL) se verifica a mano contra `Neostone_test` y TeoWin en solo lectura.
 
-## MCP (rama `feature/mcp`)
+## MCP
 
-Un servidor **MCP** dentro del backend para que Claude Code y Claude Desktop consulten la app (y, solo el admin, carguen datos) desde las PC de la red de la fábrica. Detalle completo y decisiones en `diseño.md` §22. Código: `src/modules/mcp/` (endpoint, herramientas, límites, registro, tickets de subida, parser de placas) y `src/modules/tokens-api/` (gestión de tokens). Lo que hay que saber para trabajar:
+Un servidor **MCP** dentro del backend para que Claude Code y Claude Desktop consulten la app desde las PC de la red de la fábrica. **Es solo de lectura para todos los roles.** Detalle completo y decisiones en `diseño.md` §22. Código: `src/modules/mcp/` (endpoint, herramientas, límites, registro, parser de placas; `sql/` tiene las consultas libres) y `src/modules/tokens-api/` (gestión de tokens). Lo que hay que saber para trabajar:
 
-- **Autenticación propia**: un **token de API** (`nst_` + 32 bytes en base64url), distinto del PIN y de la sesión. Se guarda solo su hash sha256 y los primeros 12 caracteres; el secreto se ve una sola vez. **Siempre vence** (60 días por defecto, de 1 a 365). El token actúa con el rol y los permisos de su usuario, y **solo sirve en `/api/mcp` y `/api/mcp/subidas/:ticket`**: `autenticar` (el de la sesión de PIN) no lo acepta. Ver la [regla 16](#16-mcp-tokens-de-api-solo-lectura-y-carga-solo-admin).
-- **Rutas**: `POST /api/mcp` (transporte Streamable HTTP sin estado), `POST /api/mcp/subidas/:ticket` (subida de archivos) y `/api/tokens-api` (gestión de tokens, solo admin). Ver la [documentación de la API](#mcp-apimcp-rama-featuremcp).
-- **Permisos nuevos**: `mcp.usar` (admin, tecnica, gerencia), `mcp.cargar` (admin) y `tokens.gestionar` (admin). Cada request arma el servidor con solo las herramientas que el usuario puede usar (14 en total; las 3 de carga, solo admin).
-- **Variable de entorno**: `APP_URL_PUBLICA` (opcional; por defecto `https://192.168.3.143`).
-- **Migración** `20261127120000_mcp_tokens` (aditiva, con `down.sql`; en producción desde el deploy del 2026-12-07): tablas `token_api` y `mcp_registro` y los tres permisos. Para revertirla, ejecutá su `down.sql` (borra los permisos y sus asignaciones y elimina las dos tablas) y borrá su fila de `_prisma_migrations`.
+- **Autenticación propia**: un **token de API** (`nst_` + 32 bytes en base64url), distinto del PIN y de la sesión. Se guarda solo su hash sha256 y los primeros 12 caracteres; el secreto se ve una sola vez. **Siempre vence** (60 días por defecto, de 1 a 365). El token actúa con el rol y los permisos de su usuario, y **solo sirve en `/api/mcp`**: `autenticar` (el de la sesión de PIN) no lo acepta. Ver la [regla 16](#16-mcp-tokens-de-api-y-solo-lectura).
+- **Rutas**: `POST /api/mcp` (transporte Streamable HTTP sin estado) y `/api/tokens-api` (gestión de tokens, solo admin). Ver la [documentación de la API](#mcp-apimcp).
+- **Permisos**: `mcp.usar` (admin, tecnica, gerencia) y `tokens.gestionar` (admin). Cada request arma el servidor con solo las herramientas que el usuario puede usar (14 en total). La lista se pide en cada conexión: una herramienta nueva aparece sola, sin reinstalar nada en las PC.
+- **Consultas libres (`esquema_base` y `consultar_sql`)**: el modelo escribe un `SELECT` y cruza datos que la app no relaciona. La protección está en Postgres, no en el código: se conectan con el usuario `neostone_mcp` (`MCP_DATABASE_URL`), que solo tiene `SELECT` columna por columna, y cada consulta corre en una transacción `READ ONLY` de 15 segundos como máximo. `validar-sql.ts` es una defensa extra para dar mensajes claros.
+- **Datos nuevos, automático**: al arrancar, el backend (`sincronizarPermisosLectura`) le da a `neostone_mcp` lectura sobre todas las tablas y columnas que existan, salvo las cerradas en `sql/permisos-lectura.ts` (PIN, tokens, registro del MCP, migraciones y archivos binarios). Al agregar una columna sensible hay que sumarla a `COLUMNAS_CERRADAS`: `npm test` falla si un nombre parece sensible (pin, clave, token…) y no está clasificado. Los comentarios de `schema.prisma` son la descripción que ve el modelo.
+- **Crear el usuario de la base**: una vez por servidor, con `infra/deploy/crear-rol-mcp.sql` (fuera de git; lo corre un superusuario). Después, `MCP_DATABASE_URL` y reiniciar el backend.
+- **Variables de entorno**: `MCP_DATABASE_URL` y `APP_URL_PUBLICA`, las dos opcionales.
+- **Migraciones**: `20261127120000_mcp_tokens` (tablas `token_api` y `mcp_registro`, y permisos; en producción desde el 2026-12-07) y `20261218120000_quitar_permiso_mcp_cargar` (borra el permiso `mcp.cargar` y sus asignaciones; `down.sql` lo repone). Las dos tienen `down.sql`.
 - **Límites**: 120 llamadas por minuto por token (en memoria), 30 segundos por herramienta y 200 KB de respuesta. Cada llamada se guarda en `mcp_registro` (argumentos recortados a 4 KB; se purga lo de más de 90 días).
-- **Dependencias nuevas**: `@modelcontextprotocol/sdk` (el servidor) y `pdfjs-dist` (leer las hojas de corte para `consumo_placas`).
+- **Dependencias**: `@modelcontextprotocol/sdk` (el servidor) y `pdfjs-dist` (leer las hojas de corte para `consumo_placas`).
 - **Producción**: Caddy tiene que mandar `/api/mcp*` a `127.0.0.1:4000` (ver `infra/deploy/LEEME.txt`). Sin eso, el MCP no se alcanza desde la red.
-- **Pruebas**: `npm test` (sin base ni TeoWin) cubre token, límites, registro, permisos, herramientas y el conteo de placas. Lo que toca la base se verifica a mano contra `Neostone_test`. El MCP nunca consulta TeoWin directo.
+- **Pruebas**: `npm test` (sin base ni TeoWin) cubre token, límites, registro, permisos, herramientas, validación de SQL, columnas cerradas y el conteo de placas. Lo que toca la base se verifica a mano contra `Neostone_test`. El MCP nunca consulta TeoWin.
 
 ## Flujo de ramas (git)
 
@@ -577,14 +581,13 @@ Un borrador acepta códigos a medio tipear (no los verifica); al guardar (`GUARD
 
 **Casos de validación** (para comprobar a mano contra TeoWin): `SN-00021_002` = 32 piezas (incluye la puerta del módulo 145); `26-02555`: despiece 44 / partida 42 (hay que resolver la diferencia); `G-00283_003`: el cajonero da 2 piezas por módulo; `CR-04344`: 36 / 39.
 
-### 16. MCP: tokens de API, solo lectura y carga solo admin
+### 16. MCP: tokens de API y solo lectura
 
 Detalle en `diseño.md` §22.
 
-- **Quién**: admin, tecnica y gerencia (`mcp.usar`). Todo es **solo lectura**, salvo la carga (órdenes, documentos, planos, escenas y hojas de corte), que es solo del admin (`mcp.cargar`). El MCP nunca borra, nunca devuelve PIN, hashes ni archivos (devuelve links a las pantallas) y **nunca consulta TeoWin directo**.
+- **Quién**: admin, tecnica y gerencia (`mcp.usar`). Todo es **solo lectura**, también para el admin: no hay herramientas de carga desde el 2026-12-18. El MCP nunca devuelve PIN, hashes ni archivos (devuelve links a las pantallas) y **nunca consulta TeoWin**.
 - **Tokens**: los gestiona solo el admin (`tokens.gestionar`). Siempre vencen (60 días por defecto). Se crean, regeneran (revoca el anterior y crea uno nuevo), extienden, revocan y eliminan (borrado lógico). El secreto se muestra una sola vez.
-- **Datos**: las consultas usan una ventana de 90 días por defecto (máx. 400) y, si no encuentran el dato, avisan que la app solo conoce lo cargado en ella. Respetan los mismos permisos que la pantalla (por ejemplo, sin `modulos.precios` no hay importes).
-- **Subida de archivos**: no pasa por la conversación; `preparar_subida` crea un ticket de un solo uso (10 minutos, solo del token que lo creó) y el archivo se sube con `curl` a `POST /api/mcp/subidas/:ticket`, con los mismos servicios y límites (40 MB) que la pantalla.
+- **Datos**: las herramientas con filtros usan una ventana de 90 días por defecto (máx. 400), avisan que la app solo conoce lo cargado en ella y respetan los permisos de la pantalla. **`consultar_sql` no**: quien tiene `mcp.usar` lee toda la base salvo lo cerrado, incluidos los importes de las partidas (decisión del usuario, 2026-12-18).
 - **`consumo_placas`** replica `cuentaplacas.py` (una placa por página de hoja de corte con orden, material, color y grosor) sobre las hojas de corte cargadas.
 
 ---
@@ -798,7 +801,7 @@ El **resumen** que devuelven `escanear` y `confirmar` (para mostrar en pantalla 
 
 Nota: `id` es siempre UUID (identidad interna de esta base); `idUnico` sigue siendo el número que trae la etiqueta de TeoWin (dato de negocio, no cambia con esta migración).
 
-### Tokens de API del MCP (`/tokens-api`, rama `feature/mcp`)
+### Tokens de API del MCP (`/tokens-api`)
 
 Todo con `tokens.gestionar` (admin). Detalle en `diseño.md` §22.3.
 
@@ -814,17 +817,16 @@ Todo con `tokens.gestionar` (admin). Detalle en `diseño.md` §22.3.
 
 Un token que no existe o ya fue eliminado da `404`.
 
-### MCP (`/api/mcp`, rama `feature/mcp`)
+### MCP (`/api/mcp`)
 
-Se autentica con `Authorization: Bearer nst_...` (token de API), **no** con la sesión de PIN. Está montado antes de `autenticar`. Sin token o con uno inválido, vencido o revocado: `401` («Token del MCP inválido, vencido o revocado. Pedile uno nuevo al administrador.»). Detalle en `diseño.md` §22.4 a §22.6.
+Se autentica con `Authorization: Bearer nst_...` (token de API), **no** con la sesión de PIN. Está montado antes de `autenticar`. Sin token o con uno inválido, vencido o revocado: `401` («Token del MCP inválido, vencido o revocado. Pedile uno nuevo al administrador.»). Detalle en `diseño.md` §22.4 y §22.5.
 
 | Método y ruta | Qué hace | Body / respuesta |
 |---|---|---|
 | `POST /api/mcp` | Endpoint MCP (Streamable HTTP, sin estado, respuesta JSON). Cada request arma el servidor con las herramientas que el usuario puede usar | Mensajes JSON-RPC del protocolo MCP (`initialize`, `tools/list`, `tools/call`). Un error de herramienta vuelve con `isError: true` y su mensaje. Límites: 120 llamadas por minuto por token, 30 s por herramienta, 200 KB de respuesta |
 | `GET /api/mcp`, `DELETE /api/mcp` | No se usan (modo sin estado) | `405` |
-| `POST /api/mcp/subidas/:ticket` | Sube un archivo con el ticket que dio `preparar_subida`. Exige `mcp.cargar` | `multipart/form-data` con **un** archivo en el campo `archivo` (máx. 40 MB) → `201`, `data`: `{ destino, creado, link }`. `400` (falta el archivo o formato inválido), `403` (sin `mcp.cargar`), `404` (el ticket no existe, venció, ya se usó o es de otro token), `413` (más de 40 MB); además, los errores de validación de cada destino |
 
-Herramientas (nombre: permisos, además de `mcp.usar`): `buscar_ordenes`, `detalle_orden`, `detalle_pedido`, `detalle_modulo`, `buscar_pedidos` (el color o acabado se busca en la partida del módulo) e `identificar_aluminio` (modulación vidriada y Bajo Aluminio con el criterio del programa IdentificadorMA, ver `diseño.md` §22.5) (`produccion.ver`); `faltantes_documentacion` y `consumo_placas` (`produccion.ver` y `documentacion.ver`); `avance_termolaminado` y `registros_planilla` (`planillas.ver`); `indicadores_planillas` (`planillas.indicadores`); `planificacion` (`documentacion.ver`); y las de carga, solo con `mcp.cargar`: `previsualizar_orden` y `cargar_orden` (`ordenes.gestionar`) y `preparar_subida` (`documentacion.gestionar`).
+Herramientas (nombre: permisos, además de `mcp.usar`): `buscar_ordenes`, `detalle_orden`, `detalle_pedido`, `detalle_modulo`, `buscar_pedidos` (el color o acabado se busca en la partida del módulo) e `identificar_aluminio` (modulación vidriada y Bajo Aluminio con el criterio del programa IdentificadorMA, ver `diseño.md` §22.5) (`produccion.ver`); `faltantes_documentacion` y `consumo_placas` (`produccion.ver` y `documentacion.ver`); `avance_termolaminado` y `registros_planilla` (`planillas.ver`); `indicadores_planillas` (`planillas.indicadores`); `planificacion` (`documentacion.ver`); y `esquema_base` y `consultar_sql`, sin permiso extra (consultas SQL de solo lectura; `503` si falta `MCP_DATABASE_URL`).
 
 ---
 
