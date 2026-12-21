@@ -7,7 +7,7 @@ import { ESTACIONES, type Estacion } from "../schemas/planilla.schema";
 // Acceso a las planillas por estación de trabajo (diseño.md §17). Una planilla es de una estación de trabajo y un tipo
 // (LIJADO, ENCOLADO, PVC). Completarla exige ser miembro activo de esa estación (que tenga ese tipo y esté activa) o
 // tener `planillas.configurar` (técnica/admin corrigen planillas de cualquier estación). Verlas: `fabrica` solo las de
-// sus estaciones; técnica, gerencia y admin, todas.
+// sus estaciones; técnica, gerencia, encargado y admin, todas (el encargado completa solo las de sus estaciones).
 
 export interface UbicacionPlanilla {
   estacion_trabajo_id: string;

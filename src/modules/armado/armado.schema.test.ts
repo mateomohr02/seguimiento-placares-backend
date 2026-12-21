@@ -53,6 +53,10 @@ test("acceso: carga el operario de una estación con Armado o el admin; ve tambi
   assert.equal(puedeVer(op, "e2"), false);
   assert.equal(puedeVer({ ...op, permisos: ["calidad.indicadores"], estaciones: [] }, "e2"), true);
   assert.equal(puedeCargar({ rol: "tecnica", estaciones: [] }, "e1"), false);
+  const encargado = { ...op, rol: "encargado", permisos: ["armado.controlar", "calidad.indicadores"] };
+  assert.equal(puedeCargar(encargado, "e1"), true);
+  assert.equal(puedeCargar(encargado, "e2"), false);
+  assert.equal(puedeVer(encargado, "e2"), true);
 });
 
 test("resumen del parte: módulos y cajones (sin Otros), reprocesos, reclamos y minutos; lo cancelado no cuenta", () => {

@@ -38,7 +38,7 @@ import {
 
 // Planificaciones semanales (diseño.md §14.4 y §19.5), montadas en /api/planificacion. Son independientes de las estaciones: el
 // catálogo es TERMOLAMINADO (por semana) y CALIDAD (por día, lunes a sábado); el parámetro/campo `plantilla` elige cuál.
-// Ver: documentacion.ver (admin, técnica y gerencia: todas las del catálogo; fábrica: las asignadas a sus estaciones activas, sin
+// Ver: documentacion.ver (admin, técnica, gerencia y encargado: todas las del catálogo; fábrica: las asignadas a sus estaciones activas, sin
 // repetir). Cargar, editar, quitar, reordenar e importar filas: documentacion.gestionar (técnica), en cualquier planificación.
 // Marcar el estado de producción de una fila: cualquier usuario cuyas estaciones de trabajo activas tengan estado
 // (`estado_id` en el body para elegir cuál si tiene varios; no depende de la planificación que se esté mirando). Observaciones

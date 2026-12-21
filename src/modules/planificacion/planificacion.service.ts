@@ -20,7 +20,7 @@ export type { Plantilla } from "./planificacion.catalogo";
 export const DIA_MS = 86_400_000;
 
 /** Roles que ven y eligen TODAS las planificaciones del catálogo (aunque ninguna estación la tenga asignada); el resto (fábrica) solo las asignadas a sus estaciones activas. */
-const ROLES_VEN_TODAS = ["admin", "tecnica", "gerencia"];
+const ROLES_VEN_TODAS = ["admin", "tecnica", "gerencia", "encargado"];
 
 /** Lunes de la semana de una fecha (la semana de producción va de lunes a viernes; la de Calidad, de lunes a sábado). */
 export function lunesDe(d: Date): Date {
@@ -117,7 +117,7 @@ function itemDTO(i: ItemDB, lector: Lector) {
 // --- Planificaciones visibles ---
 
 /**
- * Planificaciones del catálogo que el usuario puede ver, en el orden del catálogo. Admin, técnica y gerencia ven todas; el
+ * Planificaciones del catálogo que el usuario puede ver, en el orden del catálogo. Admin, técnica, gerencia y encargado ven todas; el
  * resto (fábrica) las asignadas a las estaciones ACTIVAS de las que es miembro (sin repetir). Una estación sin planificación
  * asignada, o inactiva, no aporta ninguna.
  */

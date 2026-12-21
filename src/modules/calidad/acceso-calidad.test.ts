@@ -31,6 +31,16 @@ test("admin carga en cualquier estación sin ser operario", () => {
   assert.equal(puedeCargar({ ...tecnica, rol: "tecnica" }, "A", "FIN_DE_LINEA"), false);
 });
 
+test("encargado: carga solo en su estación y ve todas", () => {
+  const encargado = { rol: "encargado", permisos: ["calidad.controlar", "calidad.indicadores"], estaciones: [est("A", true, false)] };
+  assert.equal(puedeCargar(encargado, "A", "FIN_DE_LINEA"), true);
+  assert.equal(puedeCargar(encargado, "A", "RECLAMOS"), false);
+  assert.equal(puedeCargar(encargado, "B", "FIN_DE_LINEA"), false);
+  assert.equal(puedeVerTodo(encargado), true);
+  assert.equal(puedeVer(encargado, "B"), true);
+  assert.equal(estacionesDeRegistros(encargado), null);
+});
+
 test("un operario no ve estaciones ajenas", () => {
   assert.equal(puedeVerTodo(op), false);
   assert.equal(puedeVer(op, "B"), true);

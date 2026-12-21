@@ -399,7 +399,7 @@ model RolPermiso {
   @@map("rol_permiso")
 }
 
-// Usuario = persona (operario, técnica, gerencia, admin): lo administra técnica desde la app (módulo usuarios).
+// Usuario = persona (operario, encargado, técnica, gerencia, admin): lo administra técnica desde la app (módulo usuarios).
 // Único por (nombre, apellido) sin distinguir mayúsculas: índice de expresión `usuario_nombre_apellido_ci_key`
 // (lower(nombre), lower(apellido)), creado a mano en 20261028120000_estaciones_trabajo (Prisma no lo expresa).
 model Usuario {
@@ -740,7 +740,7 @@ model EstacionTrabajoPlanilla {
   @@map("estacion_trabajo_planilla")
 }
 
-// Usuario (persona) <-> estación: muchos a muchos. No es obligatorio (técnica, gerencia y admin pueden no tener).
+// Usuario (persona) <-> estación: muchos a muchos. No es obligatorio (encargado, técnica, gerencia y admin pueden no tener; el encargado carga solo en las que tiene).
 model UsuarioEstacionTrabajo {
   usuario_id          String @db.Uuid
   estacion_trabajo_id String @db.Uuid
