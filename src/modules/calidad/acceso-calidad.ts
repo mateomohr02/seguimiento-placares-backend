@@ -34,6 +34,10 @@ export const estacionesDeRegistros = (u: { permisos: string[]; estaciones: Estac
 export const puedeCargar = (u: { rol?: string; estaciones: EstacionUsuario[] }, estacionId: string, planilla: PlanillaCalidad) =>
   esAdmin(u) || u.estaciones.some((e) => e.id === estacionId && tienePlanilla(e, planilla));
 
+/** Quien carga reclamos (§23.29): admin, o `calidad.controlar` y operario de alguna estación activa con «Reclamos». */
+export const puedeCargarReclamos = (u: { rol?: string; permisos: string[]; estaciones: EstacionUsuario[] }) =>
+  esAdmin(u) || (u.permisos.includes(PERMISOS.CALIDAD_CONTROLAR) && u.estaciones.some((e) => e.reclamos));
+
 /** Puede ver el parte de la estación: operario de alguna de sus planillas, o rol de supervisión. */
 export const puedeVer = (u: { permisos: string[]; estaciones: EstacionUsuario[] }, estacionId: string) =>
   puedeVerTodo(u) || u.estaciones.some((e) => e.id === estacionId && (e.calidad || e.reclamos));

@@ -8,10 +8,12 @@ import { parsearBody } from "../../utils/parsearBody";
 import { requierePermiso } from "../auth/auth.middleware";
 import { PERMISOS } from "../auth/permisos";
 import { modulosDePedidoTeowin } from "./pedido-teowin";
+import { MotivoAltaSchema, MotivoEdicionSchema } from "./motivo-reclamo";
 import { ReclamoSchema } from "./reclamo";
 import { avancePedido, buscarPedidos } from "./services/avance.service";
 import { anularPedidoTerminado, crearReclamo, editarReclamo, eliminarReclamo, terminarPedido } from "./services/cierre.service";
 import { cambiarAccesorio, cancelarControl, controlarModulo, escanear } from "./services/control.service";
+import { crearMotivo, editarMotivo, listarMotivos } from "./services/motivos.service";
 import { indicadores } from "./services/indicadores.service";
 import { misControles24h, registros } from "./services/registros.service";
 import { getParte, guardarParte, listarEstaciones } from "./services/partes.service";
@@ -40,6 +42,23 @@ const AccesorioSchema = z.object({ es_accesorio: z.boolean({ required_error: "es
 const TerminadoSchema = z.object({ pedido_codigo: texto(60).min(1, "es obligatorio"), cliente: texto(200).nullish() });
 
 const ids = (req: { params: Record<string, string | string[]> }) => [parseIdParam(String(req.params.estacionTrabajoId)), String(req.params.fecha)] as const;
+
+// Motivos de reclamo (§23.29): ve la lista quien ve Calidad o configura; el alta la valida el servicio; la edición es solo de planillas.configurar.
+const verMotivos: RequestHandler = (req, res, next) =>
+  (req.usuario?.permisos ?? []).includes(PERMISOS.PLANILLAS_CONFIGURAR) ? next() : ver(req, res, next);
+calidadRouter.get("/motivos-reclamo", verMotivos, catchAsync(async (_req, res) => sendResponse(res, 200, await listarMotivos())));
+calidadRouter.post(
+  "/motivos-reclamo",
+  catchAsync(async (req, res) => {
+    const { motivo, creado } = await crearMotivo(req.usuario!, parsearBody(MotivoAltaSchema, req.body).nombre);
+    sendResponse(res, creado ? 201 : 200, motivo);
+  }),
+);
+calidadRouter.patch(
+  "/motivos-reclamo/:id",
+  requierePermiso(PERMISOS.PLANILLAS_CONFIGURAR),
+  catchAsync(async (req, res) => sendResponse(res, 200, await editarMotivo(parseIdParam(req.params.id), parsearBody(MotivoEdicionSchema, req.body)))),
+);
 
 const PlanillaQuery = z.enum(["FIN_DE_LINEA", "RECLAMOS"]).default("FIN_DE_LINEA");
 
