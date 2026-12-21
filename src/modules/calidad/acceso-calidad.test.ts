@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estacionesDeRegistros, puedeCargar, puedeVer, puedeVerTodo } from "./acceso-calidad";
+import { estacionesDeRegistros, puedeCargar, puedeCargarReclamos, puedeVer, puedeVerTodo } from "./acceso-calidad";
 
 const est = (id: string, calidad: boolean, reclamos: boolean) => ({ id, calidad, reclamos });
 const op = { permisos: ["calidad.controlar"], estaciones: [est("A", true, false), est("B", false, true)] };
@@ -61,4 +61,12 @@ test("fecha del parte: desde 2020 y hasta mañana (margen de zona horaria)", asy
   assert.equal(fechaDe("2026-12-10", ahora).toISOString().slice(0, 10), "2026-12-10");
   assert.equal(fechaDe("2020-01-01", ahora).toISOString().slice(0, 10), "2020-01-01");
   for (const mala of ["0001-12-09", "2019-12-31", "2026-12-11", "2026-02-30", "9-12-2026"]) assert.throws(() => fechaDe(mala, ahora), mala);
+});
+
+test("puedeCargarReclamos: admin, u operario de una estación con Reclamos (§23.29)", () => {
+  assert.equal(puedeCargarReclamos(op), true);
+  assert.equal(puedeCargarReclamos({ permisos: ["calidad.controlar"], estaciones: [est("A", true, false)] }), false);
+  assert.equal(puedeCargarReclamos({ permisos: [], estaciones: [est("B", false, true)] }), false);
+  assert.equal(puedeCargarReclamos(tecnica), false);
+  assert.equal(puedeCargarReclamos({ rol: "admin", permisos: [], estaciones: [] }), true);
 });

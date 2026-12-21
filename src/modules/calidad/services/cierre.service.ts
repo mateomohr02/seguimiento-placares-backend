@@ -5,6 +5,7 @@ import type { UsuarioAutenticado } from "../../auth/auth.middleware";
 import { exigirAccesoParte } from "../acceso-calidad";
 import { pedidoTerminadoDTO, pedidoTerminadoInclude, reclamoDTO, reclamoInclude } from "../dto";
 import { totalModulos, type ReclamoInput } from "../reclamo";
+import { validarMotivos } from "./motivos.service";
 import { asegurarParte } from "./partes.service";
 import { mismoCodigo, pedidoVigente } from "./pedidos";
 
@@ -42,11 +43,12 @@ export async function anularPedidoTerminado(u: UsuarioAutenticado, id: string) {
 const detalleData = (body: ReclamoInput) =>
   body.modulos.map((m, orden) => ({
     cantidad: m.cantidad, tipo: m.tipo, acabado: m.acabado, modelo: m.modelo ?? null,
-    id_escena: m.id_escena ?? null, descripcion: m.descripcion ?? null, capitulo: m.capitulo ?? null, orden,
+    id_escena: m.id_escena ?? null, descripcion: m.descripcion ?? null, capitulo: m.capitulo ?? null, motivo_id: m.motivo_id, orden,
   }));
 
 export async function crearReclamo(u: UsuarioAutenticado, estacionId: string, fecha: string, body: ReclamoInput) {
   const parte = await asegurarParte(u, estacionId, fecha, "RECLAMOS");
+  await validarMotivos(body.modulos.map((m) => m.motivo_id));
   const r = await prisma.calidadReclamo.create({
     data: {
       parte_id: parte.id, codigo: body.codigo, pedido_original: body.pedido_recorte ?? null, modulos: totalModulos(body.modulos),
@@ -65,6 +67,9 @@ async function reclamoConAcceso(u: UsuarioAutenticado, id: string) {
 
 export async function editarReclamo(u: UsuarioAutenticado, id: string, body: ReclamoInput) {
   await reclamoConAcceso(u, id);
+  // Se leen antes de borrar el detalle: un motivo dado de baja se acepta si este reclamo ya lo tenía.
+  const previos = await prisma.calidadReclamoModulo.findMany({ where: { reclamo_id: id, motivo_id: { not: null } }, select: { motivo_id: true } });
+  await validarMotivos(body.modulos.map((m) => m.motivo_id), new Set(previos.map((p) => p.motivo_id!)));
   const [, r] = await prisma.$transaction([
     prisma.calidadReclamoModulo.deleteMany({ where: { reclamo_id: id } }),
     prisma.calidadReclamo.update({
