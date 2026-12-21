@@ -9,7 +9,7 @@ import type { Permiso } from "../auth/permisos";
 export interface ContextoMcp {
   /** Usuario dueño del token, con rol y permisos leídos de la base en esta misma llamada. */
   usuario: UsuarioAutenticado;
-  /** Token con el que llegó la llamada (para el registro y los tickets de subida). */
+  /** Token con el que llegó la llamada (para el registro). */
   tokenId: string;
   /** URL pública de la app, sin barra final (APP_URL_PUBLICA). Para armar links a pantallas. */
   appUrl: string;
@@ -30,8 +30,6 @@ export interface HerramientaMcp<S extends ZodRawShape = ZodRawShape> {
   descripcion: string;
   /** Permisos de la app requeridos (todos), además de `mcp.usar`. */
   permisos: Permiso[];
-  /** true si modifica datos: requiere además `mcp.cargar`. */
-  escribe: boolean;
   /** Forma de la entrada (z.object(entrada) la valida el SDK). */
   entrada: S;
   ejecutar(args: z.infer<z.ZodObject<S>>, ctx: ContextoMcp): Promise<ResultadoHerramienta>;

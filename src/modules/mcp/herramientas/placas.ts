@@ -77,7 +77,6 @@ export const consumoPlacas = definirHerramienta({
     "Informa las órdenes SIN hojas de corte cargadas (de esas no se puede decir nada) y las páginas del PDF de las que no se pudo leer el dato. No lee TeoWin: lo que no está cargado como hoja de corte no existe para esta herramienta. " +
     "Procesa pocas órdenes por vez (10 por defecto, máx. 20; usá `pagina`). Ejemplos: «cuántas placas de MDF blanco lleva la orden 264703», «placas de las órdenes planificadas esta semana» (desde/hasta de la semana).",
   permisos: [PERMISOS.PRODUCCION_VER, PERMISOS.DOCUMENTACION_VER],
-  escribe: false,
   entrada: {
     ordenes: z.array(z.string()).max(MAX_ORDENES_REFS).optional().describe(`Números de orden (fabricación o custom) o ids. Máximo ${MAX_ORDENES_REFS}.`),
     ...entradaFechas,

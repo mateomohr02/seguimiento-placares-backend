@@ -97,7 +97,6 @@ export const buscarOrdenes = definirHerramienta({
     "NO conoce órdenes que no se cargaron en la app ni consulta TeoWin: si no aparece, se avisa. " +
     "Ejemplos: «la orden 264703», «órdenes de cocinas en proceso», «órdenes con el cliente Pérez». Para ver los pedidos de una orden usá detalle_orden.",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     numero: z.string().optional().describe("Número de orden: el de fabricación (9 dígitos, ej. 264700003) o el custom (ej. 264703); también sirve un fragmento del custom."),
     texto: z.string().optional().describe("Texto libre: se busca en la descripción de la orden, su número y en el código, referencia o nombre comercial de sus pedidos."),
@@ -166,7 +165,6 @@ export const detalleOrden = definirHerramienta({
     "Muestra una orden cargada: sus pedidos con estado, línea (placares, cocinas o mixto), cantidad de módulos y total de piezas a termolaminar, más las hojas de corte cargadas (solo nombres, nunca el archivo) y los links a la pantalla. " +
     "Recibe el número de fabricación (9 dígitos), el número custom o el id. NO sabe nada de órdenes que no estén cargadas en la app. Ejemplo: «¿qué pedidos tiene la orden 264703 y cuánto termolaminado suma?».",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     orden: z.string().describe("Número de orden de fabricación (ej. 264700003), número custom (ej. 264703) o id de la orden."),
   },
@@ -222,7 +220,6 @@ export const detallePedido = definirHerramienta({
     "Recibe el código de pedido (ej. el N° TW) o su id; si el mismo código está en varias órdenes, pasá también `orden`. NO sabe lo que no esté cargado en la app. " +
     "Para importes y piezas de un módulo usá detalle_modulo. Ejemplo: «mostrame el pedido 12345 con sus módulos y qué documentos tiene».",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     pedido: z.string().describe("Código del pedido (ej. el N° TW) o id del pedido."),
     orden: z.string().optional().describe("Número o id de la orden, solo para desambiguar si el código está repetido en más de una orden."),
@@ -314,7 +311,6 @@ export const detalleModulo = definirHerramienta({
     "Muestra un módulo (mueble) de un pedido: descripción, línea, estado, termolaminado, la partida de TeoWin cargada (unidades, referencia, descripción, medidas; los importes SOLO si tu usuario tiene permiso de precios) y sus piezas agrupadas por tipo (familia/artículo/color/medidas, cuántas están cortadas y cuántas pendientes). " +
     "Recibe el id del módulo, o el `id_escena` junto con el `pedido`. NO sabe nada que no esté cargado en la app. Ejemplo: «¿qué piezas lleva el módulo 12 del pedido 12345 y cuántas faltan cortar?».",
   permisos: [PERMISOS.PRODUCCION_VER],
-  escribe: false,
   entrada: {
     modulo: z.string().describe("Id del módulo (uuid) o, si pasás `pedido`, el idEscena del módulo dentro del pedido (número, ej. 12)."),
     pedido: z.string().optional().describe("Código o id del pedido. Obligatorio si `modulo` es un idEscena."),
