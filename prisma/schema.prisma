@@ -429,6 +429,7 @@ model Usuario {
   calidadTerminadosAnulados  CalidadPedidoTerminado[]   @relation("CalidadTerminadoAnuladoPor")
   calidadPartesCreados       CalidadParte[]
   calidadReclamosCreados     CalidadReclamo[]
+  calidadMotivosCreados      CalidadMotivoReclamo[]
   armadoOperario             ArmadoParteOperario[]
   armadoPartesCreados        ArmadoParte[]
   armadoRegistrosCreados     ArmadoRegistro[]           @relation("ArmadoRegistroCreadoPor")
@@ -1030,11 +1031,32 @@ model CalidadReclamoModulo {
   descripcion String?
   capitulo    String?
   orden       Int     @default(0)
+  // null = cargado antes de los motivos («Sin motivo»); desde diseño.md §23.29 es obligatorio al cargar o editar.
+  motivo_id   String? @db.Uuid
 
-  reclamo CalidadReclamo @relation(fields: [reclamo_id], references: [id], onDelete: Cascade)
+  reclamo CalidadReclamo        @relation(fields: [reclamo_id], references: [id], onDelete: Cascade)
+  motivo  CalidadMotivoReclamo? @relation(fields: [motivo_id], references: [id], onDelete: Restrict)
 
   @@index([reclamo_id])
+  @@index([motivo_id])
   @@map("calidad_reclamo_modulo")
+}
+
+// Lista fija de motivos de reclamo (diseño.md §23.29), con alta libre de quien carga reclamos. No se borra: `activo = false` lo
+// saca de la lista que se ofrece, pero los reclamos que lo tienen lo conservan. `nombre_normalizado` (sin acentos, minúsculas,
+// espacios simples; ver motivo-reclamo.ts) evita duplicados como «Pieza dañada» / «pieza danada».
+model CalidadMotivoReclamo {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nombre            String
+  nombre_normalizado String  @unique
+  activo            Boolean  @default(true)
+  creado_en         DateTime @default(now())
+  creado_por        String?  @db.Uuid
+
+  creador Usuario?               @relation(fields: [creado_por], references: [id])
+  modulos CalidadReclamoModulo[]
+
+  @@map("calidad_motivo_reclamo")
 }
 
 // ---- Armado (diseño.md §24). Aditivo; no toca las tablas de Calidad. Índice único parcial (solo en la migración SQL):

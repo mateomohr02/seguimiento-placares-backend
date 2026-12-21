@@ -23,6 +23,8 @@ export const ReclamoModuloSchema = z.object({
   id_escena: z.number().int().nullish(),
   descripcion: textoOpcional(300),
   capitulo: textoOpcional(120),
+  // Obligatorio (§23.29); que exista y esté activo lo valida el servicio.
+  motivo_id: z.string({ required_error: "es obligatorio: elegí el motivo", invalid_type_error: "es obligatorio: elegí el motivo" }).uuid("no es un id válido"),
 });
 
 // «pedido_recorte»: pedido de TeoWin que se crea cuando el reclamo tiene piezas que se cortan de nuevo (se guarda en la columna pedido_original).

@@ -11,7 +11,7 @@ export type ControlDB = Prisma.CalidadControlGetPayload<{ include: typeof contro
 export const pedidoTerminadoInclude = { confirmador: personaSelect } satisfies Prisma.CalidadPedidoTerminadoInclude;
 export type PedidoTerminadoDB = Prisma.CalidadPedidoTerminadoGetPayload<{ include: typeof pedidoTerminadoInclude }>;
 
-export const reclamoInclude = { creador: personaSelect, detalle: { orderBy: { orden: "asc" } } } satisfies Prisma.CalidadReclamoInclude;
+export const reclamoInclude = { creador: personaSelect, detalle: { orderBy: { orden: "asc" }, include: { motivo: { select: { nombre: true } } } } } satisfies Prisma.CalidadReclamoInclude;
 export type ReclamoDB = Prisma.CalidadReclamoGetPayload<{ include: typeof reclamoInclude }>;
 
 export const controlDTO = (c: ControlDB) => ({
@@ -47,12 +47,14 @@ export const pedidoTerminadoDTO = (t: PedidoTerminadoDB) => ({
   anulado_en: t.anulado_en ? t.anulado_en.toISOString() : null,
 });
 
+export const motivoDTO = (m: { id: string; nombre: string; activo: boolean }) => ({ id: m.id, nombre: m.nombre, activo: m.activo });
+
 export const reclamoDTO = (r: ReclamoDB) => ({
   id: r.id,
   codigo: r.codigo,
   pedido_recorte: r.pedido_original,
   modulos: r.modulos,
-  detalle: r.detalle.map((d) => ({ id: d.id, cantidad: d.cantidad, tipo: d.tipo, acabado: d.acabado, modelo: d.modelo, id_escena: d.id_escena, descripcion: d.descripcion, capitulo: d.capitulo })),
+  detalle: r.detalle.map((d) => ({ id: d.id, cantidad: d.cantidad, tipo: d.tipo, acabado: d.acabado, modelo: d.modelo, id_escena: d.id_escena, descripcion: d.descripcion, capitulo: d.capitulo, motivo_id: d.motivo_id, motivo: d.motivo?.nombre ?? null })),
   observaciones: r.observaciones,
   creado_en: r.creado_en.toISOString(),
   creado_por: nombreCompleto(r.creador),
