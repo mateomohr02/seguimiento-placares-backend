@@ -8,7 +8,7 @@ import { parseFecha } from "../planillas/schemas/planilla.schema";
 //  - FIN_DE_LINEA (`estacion_trabajo.calidad`): escanear, controlar, cancelar, confirmar terminados, operarios y observaciones.
 //  - RECLAMOS (`estacion_trabajo.reclamos`): cargar reclamos.
 // Solo cargan los operarios de una estación ACTIVA con esa planilla (`u.estaciones` ya trae solo las activas).
-// Admin carga en todas (decisión del usuario, 2026-12-09). Técnica y gerencia (`calidad.indicadores` o `planillas.configurar`) solo VEN.
+// Admin carga en todas (decisión del usuario, 2026-12-09). Técnica, gerencia y encargado (`calidad.indicadores` o `planillas.configurar`) VEN todo; el encargado además carga en sus estaciones, como fábrica.
 
 export type PlanillaCalidad = "FIN_DE_LINEA" | "RECLAMOS";
 export type ModoAcceso = PlanillaCalidad | "VER";
